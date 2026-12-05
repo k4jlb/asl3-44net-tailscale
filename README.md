@@ -1,4 +1,4 @@
-text
+This was brought to us from BUBBA KD4HZN
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup (BETA)
 
 > **⚠️ BETA NOTICE — USE AT YOUR OWN RISK**  
