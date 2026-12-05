@@ -35,7 +35,7 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 ## Step 3: Install & Log Into Tailscale
 1. Install Tailscale using the official installer (`https://tailscale.com`):
    ```bash
-   curl -fsSL https://tailscale.com | sh
+   curl -fsSL tailscale.com/install.sh | sh
    ```
 2. Enable the Tailscale service and authenticate your node:
    ```bash
