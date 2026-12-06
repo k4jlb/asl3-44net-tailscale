@@ -3,6 +3,12 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-06 (version 1.0.1)
+- The script now stops, changing nothing, if 44Net (`wg0`) is not running or Tailscale is
+  not installed and logged in, and says what to do.
+- README: a hard-to-miss notice at the top that 44Net and Tailscale must already be working,
+  with a check box for each.
+
 ## 2026-12-06 (version 1.0.0)
 - No restarts: the script no longer restarts Tailscale or WireGuard, so an SSH session
   over Tailscale is not cut. Routing rules are applied right away; the rest at the next reboot.

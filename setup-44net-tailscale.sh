@@ -17,7 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.0.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="1.0.1"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -246,6 +246,22 @@ EOF
   fi
   grep -q 'YOUR_44NET_' "$WG_CONF" && die "${WG_CONF} still has template placeholders (YOUR_44NET_...). Fill them in first."
 
+  # Both must already work before this script runs (see README "Before you install").
+  if ! ip link show "$WG_IF" >/dev/null 2>&1; then
+    die "44Net is not running (no ${WG_IF}). Get 44Net working first, then run this again.
+       Start it with:  sudo systemctl enable --now wg-quick@${WG_IF}
+       See docs/STEP-BY-STEP-GUIDE.md, Step 2. Nothing changed."
+  fi
+  if ! have tailscale; then
+    die "Tailscale is not installed. Install it and log in first, then run this again.
+       See docs/STEP-BY-STEP-GUIDE.md, Step 3. Nothing changed."
+  fi
+  if ! tailscale status >/dev/null 2>&1; then
+    die "Tailscale is installed but not logged in. Log in first, then run this again:
+       sudo tailscale up --accept-dns=false
+       Nothing changed."
+  fi
+
   local n_iface
   n_iface=$(grep -cE '^[[:space:]]*\[Interface\][[:space:]]*$' "$WG_CONF" || true)
   [[ "$n_iface" == "1" ]] || die "${WG_CONF} must have exactly one [Interface] section (found ${n_iface}). Nothing changed."
@@ -452,8 +468,6 @@ EOF
   if ip link show "$WG_IF" >/dev/null 2>&1; then
     bash -c "$POSTUP_CMDS"
     ok "routing rules active now"
-  else
-    say "  ${WG_IF} is not up; rules will be added when it starts."
   fi
 
   say ""

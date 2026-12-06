@@ -1,7 +1,7 @@
 This was brought to us from BUBBA KD4HZN
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup (BETA)
 
-Version 1.0.0. Maintained by K4JLB.
+Version 1.0.1. Maintained by K4JLB.
 
 > **⚠️ BETA NOTICE — USE AT YOUR OWN RISK**  
 > This script is in **BETA** for AllStarLink 3 (ASL3) nodes. It is provided as is, with no warranty.
@@ -12,19 +12,36 @@ and **Tailscale** (your private remote access) run side by side on an ASL3 /
 Raspberry Pi node, including a car node on a phone hotspot. Without it, 44Net can
 grab Tailscale's traffic and you lose remote access after a reboot.
 
+> [!CAUTION]
+> ## 🛑 STOP: 44Net AND Tailscale must ALREADY be working on your node
+> **This script does not install 44Net or Tailscale.** It only makes the two work together.
+> If either one is missing, the script stops and changes nothing.
+>
+> New to either one? Do **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first.
+
 ## Before you install
 
-You need, already working:
+Check both. Paste each box on your node.
 
-1. **44Net** set up in `/etc/wireguard/wg0.conf` (from the 44Net portal). Remove any
-   `DNS =` line from that file.
-2. **Tailscale** installed and logged in, started with:
+**1. 44Net is up.** Good: it shows `interface: wg0` and a `latest handshake` less than 3 minutes ago.
 
-   ```
-   sudo tailscale up --accept-dns=false
-   ```
+```
+sudo wg show wg0
+```
 
-New to either one? Follow **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first.
+Your `/etc/wireguard/wg0.conf` (from the 44Net portal) should have no `DNS =` line.
+
+**2. Tailscale is installed and logged in.** Good: your node is listed with a 100.x address.
+
+```
+tailscale status
+```
+
+If Tailscale is installed but not logged in, log in with:
+
+```
+sudo tailscale up --accept-dns=false
+```
 
 ## Quick install (one line)
 
@@ -38,7 +55,7 @@ What it does, in order:
 
 1. Downloads the script into your home folder (it stays there for the check and undo).
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
-   `b4302fe6abd919f879f595c24d55b8b0f2762ed60aec3819161f41371dbd676f`
+   `989575ec23e17960268fb8d70baebb5aa53771af4f27661eac873bc661fe9a26`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 
