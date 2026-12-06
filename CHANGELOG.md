@@ -3,6 +3,11 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-06 (version 1.1.0)
+- No longer BETA. The settings the script makes were tested by hand on one real node (a
+  Raspberry Pi 5 running ASL3, used as a car node on an iPhone hotspot), including a cold boot
+  after a full power-off. The "back up first" advice stays. No change to what the script does.
+
 ## 2026-12-06 (version 1.0.3)
 - `--undo` now only removes files this script wrote. A hand-made file with the same name
   (for example a `clock-fix.conf` or IPv6 setting made by hand before the script) is left in place.
