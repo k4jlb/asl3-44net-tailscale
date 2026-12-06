@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# 44Net (WireGuard) + Tailscale Coexistence & Mobile Resilience Setup [BETA]
+# 44Net (WireGuard) + Tailscale Coexistence & Mobile Resilience Setup
 # Designed for AllStarLink 3 (ASL3) / Debian / Raspberry Pi Nodes
 # Originally from BUBBA KD4HZN. Maintained by K4JLB.
 #
@@ -17,7 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.0.3"   # keep in step with the VERSION file
+SCRIPT_VERSION="1.1.0"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -240,7 +240,7 @@ do_undo() {
 do_setup() {
   local assume_yes="$1"
 
-  say "=== 44Net (WireGuard) + Tailscale Coexistence Setup [BETA] version ${SCRIPT_VERSION} ==="
+  say "=== 44Net (WireGuard) + Tailscale Coexistence Setup version ${SCRIPT_VERSION} ==="
   have ip || die "the 'ip' command is missing"
   have wg-quick || die "WireGuard tools are not installed (sudo apt install -y wireguard-tools)"
 

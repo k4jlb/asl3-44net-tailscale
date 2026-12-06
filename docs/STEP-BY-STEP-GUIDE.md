@@ -1,6 +1,6 @@
-# Complete Step-by-Step Setup Guide: ASL3 + 44Net + Tailscale [BETA]
+# Complete Step-by-Step Setup Guide: ASL3 + 44Net + Tailscale
 
-> **⚠️ BETA NOTICE:** Test on a spare SD card or back up your node first (`rpi-clone` or `image-backup`).
+> **⚠️ Before you start:** back up your node first (`rpi-clone` or `image-backup`).
 
 Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi / Debian node.
 

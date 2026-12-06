@@ -1,11 +1,12 @@
 This was brought to us from BUBBA KD4HZN
-# ASL3 44Net (WireGuard) + Tailscale Coexistence Setup (BETA)
+# ASL3 44Net (WireGuard) + Tailscale Coexistence Setup
 
-Version 1.0.3. Maintained by K4JLB.
+Version 1.1.0. Maintained by K4JLB.
 
-> **⚠️ BETA NOTICE — USE AT YOUR OWN RISK**  
-> This script is in **BETA** for AllStarLink 3 (ASL3) nodes. It is provided as is, with no warranty.
-> **Always back up your SD card / SSD before running.** Please report any issues on this repository.
+> **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
+> warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
+> a Raspberry Pi 5 running AllStarLink 3 (ASL3), used as a car node on an iPhone hotspot.
+> Please report any problems on this page (Issues).
 
 Lets **44Net** (the WireGuard tunnel `wg0` that gives your node a public 44.x address)
 and **Tailscale** (your private remote access) run side by side on an ASL3 /
@@ -66,7 +67,7 @@ What it does, in order:
 
 1. Downloads the script into your home folder (it stays there for the check and undo).
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
-   `6f8577f1cc7de3115682b1596ac9e455789dbf4411b037c676b7742f7aaf99d0`
+   `069049ab70b072f85d29f43ef172372f289b87976777cf52c9ddfdcd606e9bf0`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 
