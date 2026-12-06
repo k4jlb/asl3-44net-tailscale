@@ -1,19 +1,146 @@
 This was brought to us from BUBBA KD4HZN
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup (BETA)
 
+Version 1.0.0. Maintained by K4JLB.
+
 > **⚠️ BETA NOTICE — USE AT YOUR OWN RISK**  
-> This script is in **BETA** for AllStarLink 3 (ASL3) nodes. **Always back up your SD card / SSD before running.** Please report any issues on this repository.
+> This script is in **BETA** for AllStarLink 3 (ASL3) nodes. It is provided as is, with no warranty.
+> **Always back up your SD card / SSD before running.** Please report any issues on this repository.
 
-Resolves routing conflicts and cellular drops when running **44Net (WireGuard `wg0`)** and **Tailscale** together on ASL3 / Raspberry Pi nodes by isolating Tailscale traffic (`100.64.0.0/10` in table `52`), adding cellular/mobile persistence, and auto-backing up `/etc/wireguard/wg0.conf`.
+Lets **44Net** (the WireGuard tunnel `wg0` that gives your node a public 44.x address)
+and **Tailscale** (your private remote access) run side by side on an ASL3 /
+Raspberry Pi node, including a car node on a phone hotspot. Without it, 44Net can
+grab Tailscale's traffic and you lose remote access after a reboot.
 
-## Usage
-1. Configure `wg0.conf` and bring up Tailscale (`sudo tailscale up`).
-2. Clone and run the setup script:
-   git clone https://github.com/k4jlb/asl3-44net-tailscale.git
-   cd asl3-44net-tailscale
-   sudo bash setup-44net-tailscale.sh
+## Before you install
 
-## Rollback
-To undo changes, restore your timestamped backup and restart WireGuard:
-   sudo cp /etc/wireguard/wg0.conf.bak.* /etc/wireguard/wg0.conf
-   sudo systemctl restart wg-quick@wg0
+You need, already working:
+
+1. **44Net** set up in `/etc/wireguard/wg0.conf` (from the 44Net portal). Remove any
+   `DNS =` line from that file.
+2. **Tailscale** installed and logged in, started with:
+
+   ```
+   sudo tailscale up --accept-dns=false
+   ```
+
+New to either one? Follow **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first.
+
+## Quick install (one line)
+
+Log in to your node with SSH, then paste this single line and press Enter:
+
+```
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
+```
+
+What it does, in order:
+
+1. Downloads the script into your home folder (it stays there for the check and undo).
+2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
+   `b4302fe6abd919f879f595c24d55b8b0f2762ed60aec3819161f41371dbd676f`
+3. Shows the list of what it will change and asks **Continue? [y/N]**.
+   If the fingerprint did not match, answer **n**. Type **y** to go on.
+
+Nothing is restarted, so your SSH session stays up. When it is done:
+
+```
+sudo reboot
+```
+
+Log back in (over Tailscale is fine) and check everything:
+
+```
+sudo bash setup-44net-tailscale.sh --check
+```
+
+Every line should say **OK**.
+
+Prefer git? Run these one at a time:
+
+```
+git clone https://github.com/k4jlb/asl3-44net-tailscale.git
+```
+
+```
+cd asl3-44net-tailscale
+```
+
+```
+sudo bash setup-44net-tailscale.sh
+```
+
+## What it changes, in plain words
+
+- **Tailscale always wins:** Tailscale traffic never gets pulled into the 44Net tunnel
+  (it uses its own routing table, 52), and Tailscale keeps working even if 44Net is down.
+- **Your public 44Net address is locked down:** only AllStar (UDP 4569) is open on it.
+  SSH, web pages and Cockpit are closed there.
+- **Over Tailscale you get only what you need:** SSH, Allmon/Supermon web pages, Cockpit,
+  AllStar, and ports 5038 (NodeRemote / Node Control) and 8088.
+- **IPv6 is turned off** so a phone hotspot's IPv6 can't go around 44Net.
+- **DNS stays put:** `/etc/resolv.conf` is locked so Tailscale, Wi-Fi or a hotspot
+  can't overwrite it.
+- **After a power cut** (car nodes), the clock and DNS can fix themselves even before
+  44Net is back, so the tunnel reconnects in seconds instead of up to an hour.
+- **44Net server by address:** if your `wg0.conf` names the server, the name is
+  swapped for its IP address so the tunnel can start before DNS works.
+
+Your `wg0.conf` is backed up first. Running it again is safe (for example after
+you add a new Wi-Fi network); it only changes what is missing.
+
+## Check, undo, update
+
+**Check everything** (changes nothing):
+
+```
+sudo bash setup-44net-tailscale.sh --check
+```
+
+**Undo it all**, then reboot:
+
+```
+sudo bash setup-44net-tailscale.sh --undo
+```
+
+```
+sudo reboot
+```
+
+**See the version:**
+
+```
+bash setup-44net-tailscale.sh --version
+```
+
+**Update:** paste the one line under Quick install again.
+
+If the script is no longer in your home folder, download it again first:
+
+```
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
+```
+
+Undoing by hand, the backup files, and DNS: **[ROLLBACK.md](ROLLBACK.md)**.
+What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
+
+## Good to know
+
+- **Tailscale key expiry:** Tailscale logs a device out after 180 days unless you turn
+  that off. In the Tailscale admin page, open the node and choose **Disable key expiry**.
+- **If the 44Net portal ever shows a new gateway address,** update the `Endpoint =`
+  line in `/etc/wireguard/wg0.conf`.
+- **Car nodes:** shut down with this when you can. Pulling power on a running Pi can
+  damage the SD card or SSD.
+
+  ```
+  sudo shutdown -h now
+  ```
+- **Don't use `ufw` on ASL3.** ASL3 already uses firewalld; two firewalls fight.
+- **Older hand-made fix:** if you earlier made `/usr/local/sbin/ts-route-fix.sh` by hand,
+  it is no longer needed. Leaving it is harmless.
+- To change which ports are open over Tailscale, edit `TS_SERVICES` and `TS_PORTS`
+  near the top of the script and run it again.
+
+The script contains no passwords, keys, node numbers or addresses of anyone's node.
+You can read it in any text editor before running it.
