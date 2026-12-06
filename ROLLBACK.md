@@ -11,8 +11,9 @@ sudo reboot
 ```
 
 It puts back the `wg0.conf` you had before the first run, removes the boot setting
-files (`mobile-resilience.conf` and the clock fix `clock-fix.conf`), the IPv6 setting file and the DNS lock (only if the
-script added it), and moves Tailscale back to the `allstarlink` firewall zone.
+files (`mobile-resilience.conf` and the clock fix `clock-fix.conf`), the IPv6 setting file and
+the DNS lock, and moves Tailscale back to the `allstarlink` firewall zone. It only removes
+files and locks the script itself made; anything you made by hand is left alone.
 
 It leaves these in place on purpose, because they protect the node:
 
