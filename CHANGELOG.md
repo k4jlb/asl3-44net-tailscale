@@ -1,0 +1,26 @@
+# Changelog
+
+Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
+the fingerprint in README.md.
+
+## 2026-12-06 (version 1.0.0)
+- No restarts: the script no longer restarts Tailscale or WireGuard, so an SSH session
+  over Tailscale is not cut. Routing rules are applied right away; the rest at the next reboot.
+- Undo: new `--undo` command, and one named backup (`wg0.conf.before-setup`) instead of
+  a wildcard that failed when there were several. Undo also removes `mobile-resilience.conf`.
+- New `--check` command that only looks, and `--version`.
+- `wg0.conf`: the rules go in exactly once; the script stops without changing anything if
+  the file does not have exactly one `[Interface]` line. The new file is checked before it
+  replaces the old one, and backups are readable by root only.
+- Endpoint: a server name is replaced with its IP address (the name is kept as a comment).
+- Firewall: `wg0` in its own `44net` zone (AllStar only); `tailscale0` in its own `tailnet`
+  zone with only SSH, web, Cockpit, AllStar, 5038 and 8088, instead of everything in `allstarlink`.
+- IPv6 turned off. `/etc/resolv.conf` locked, and a `DNS =` line in `wg0.conf` turned off.
+- Car nodes: time and DNS can reach the internet while 44Net is down, so the tunnel comes
+  back in seconds after a power cut instead of up to an hour. Tailscale's own traffic no
+  longer depends on 44Net.
+- Boot order: removed a setting that could form a start-up loop with older hand-made fixes.
+- README rewritten with a one-line install; guide moved to `docs/`, uses firewalld instead of ufw.
+
+## Before 1.0.0
+- First beta from BUBBA KD4HZN.

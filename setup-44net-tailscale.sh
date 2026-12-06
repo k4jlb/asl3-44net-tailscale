@@ -2,13 +2,14 @@
 # ==============================================================================
 # 44Net (WireGuard) + Tailscale Coexistence & Mobile Resilience Setup [BETA]
 # Designed for AllStarLink 3 (ASL3) / Debian / Raspberry Pi Nodes
-# Originally from BUBBA KD4HZN.
+# Originally from BUBBA KD4HZN. Maintained by K4JLB.
 #
 # Usage:
 #   sudo bash setup-44net-tailscale.sh          set up (asks once before changing)
 #   sudo bash setup-44net-tailscale.sh -y       set up without asking
 #   sudo bash setup-44net-tailscale.sh --check  read-only health check
 #   sudo bash setup-44net-tailscale.sh --undo   put things back (see README)
+#   bash setup-44net-tailscale.sh --version     print the version
 #
 # Safe to run more than once. It never restarts WireGuard or Tailscale, so an
 # SSH session over Tailscale is not cut. Changes that need a restart take
@@ -16,6 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
+SCRIPT_VERSION="1.0.0"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -201,7 +203,7 @@ do_undo() {
 do_setup() {
   local assume_yes="$1"
 
-  say "=== 44Net (WireGuard) + Tailscale Coexistence Setup [BETA] ==="
+  say "=== 44Net (WireGuard) + Tailscale Coexistence Setup [BETA] version ${SCRIPT_VERSION} ==="
   have ip || die "the 'ip' command is missing"
   have wg-quick || die "WireGuard tools are not installed (sudo apt install -y wireguard-tools)"
 
@@ -445,6 +447,7 @@ EOF
   say "To undo:  sudo bash $0 --undo"
 }
 
+[[ "${1:-}" == "--version" ]] && { echo "$SCRIPT_VERSION"; exit 0; }
 [[ $EUID -eq 0 ]] || die "Please run this script with sudo (e.g., sudo bash $0)"
 
 case "${1:-}" in
@@ -452,6 +455,6 @@ case "${1:-}" in
   --undo)  do_undo ;;
   -y|--yes) do_setup 1 ;;
   "")      do_setup 0 ;;
-  -h|--help) sed -n '2,17p' "$0" ;;
+  -h|--help) sed -n '2,18p' "$0" ;;
   *) die "unknown option '$1' (use --check, --undo, -y or --help)" ;;
 esac
