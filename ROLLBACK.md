@@ -1,9 +1,14 @@
 # Undo, backups and DNS
 
-## Undo with one command
+## Undo (the easy way)
 
-    sudo bash setup-44net-tailscale.sh --undo
-    sudo reboot
+```
+sudo bash setup-44net-tailscale.sh --undo
+```
+
+```
+sudo reboot
+```
 
 It puts back the `wg0.conf` you had before the first run, removes the boot setting
 file (`mobile-resilience.conf`), the IPv6 setting file and the DNS lock (only if the
@@ -19,15 +24,41 @@ It leaves these in place on purpose, because they protect the node:
 
 The same thing, each line on its own:
 
-    sudo cp -a /etc/wireguard/wg0.conf.before-setup /etc/wireguard/wg0.conf
-    sudo rm -f /etc/systemd/system/wg-quick@wg0.service.d/mobile-resilience.conf
-    sudo systemctl daemon-reload
-    sudo rm -f /etc/sysctl.d/90-asl3-disable-ipv6.conf
-    sudo chattr -i /etc/resolv.conf
-    sudo rm -f /etc/NetworkManager/conf.d/90-asl3-dns-none.conf
-    sudo firewall-cmd --permanent --zone=allstarlink --change-interface=tailscale0
-    sudo firewall-cmd --reload
-    sudo reboot
+```
+sudo cp -a /etc/wireguard/wg0.conf.before-setup /etc/wireguard/wg0.conf
+```
+
+```
+sudo rm -f /etc/systemd/system/wg-quick@wg0.service.d/mobile-resilience.conf
+```
+
+```
+sudo systemctl daemon-reload
+```
+
+```
+sudo rm -f /etc/sysctl.d/90-asl3-disable-ipv6.conf
+```
+
+```
+sudo chattr -i /etc/resolv.conf
+```
+
+```
+sudo rm -f /etc/NetworkManager/conf.d/90-asl3-dns-none.conf
+```
+
+```
+sudo firewall-cmd --permanent --zone=allstarlink --change-interface=tailscale0
+```
+
+```
+sudo firewall-cmd --reload
+```
+
+```
+sudo reboot
+```
 
 ## Backup files
 
@@ -37,21 +68,39 @@ The same thing, each line on its own:
 
 The folder is for root only, so `sudo` is needed even to list it:
 
-    sudo ls -l /etc/wireguard/
+```
+sudo ls -l /etc/wireguard/
+```
 
 ## IPv6 back on
 
-For a saved connection (see the names with `nmcli connection show`):
+First see the names of your saved connections:
 
-    sudo nmcli connection modify "NAME" ipv6.method auto
+```
+nmcli connection show
+```
+
+Then, for each one, put its name in place of NAME:
+
+```
+sudo nmcli connection modify "NAME" ipv6.method auto
+```
 
 ## DNS
 
 To edit `/etc/resolv.conf` later, unlock it, edit, and lock it again:
 
-    sudo chattr -i /etc/resolv.conf
-    sudo nano /etc/resolv.conf
-    sudo chattr +i /etc/resolv.conf
+```
+sudo chattr -i /etc/resolv.conf
+```
+
+```
+sudo nano /etc/resolv.conf
+```
+
+```
+sudo chattr +i /etc/resolv.conf
+```
 
 The script only locks the file when it is a real file with real nameservers in it
 (for example `nameserver 1.1.1.1` and `nameserver 8.8.8.8`). If it is a link to

@@ -7,7 +7,10 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 ---
 
 ## Step 1: Prepare Your ASL3 Node
-1. Flash **AllStarLink 3 (ASL3)** onto your SD card or NVMe SSD and complete the initial `sudo asl-menu` setup (callsign, node number, node password, and audio settings).
+1. Flash **AllStarLink 3 (ASL3)** onto your SD card or NVMe SSD and complete the initial setup (callsign, node number, node password, and audio settings) with:
+   ```bash
+   sudo asl-menu
+   ```
 2. Make sure your node is online and up to date:
    ```bash
    sudo apt update && sudo apt full-upgrade -y
@@ -25,9 +28,12 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
    ```bash
    sudo chmod 600 /etc/wireguard/wg0.conf
    ```
-3. Enable and start your 44Net tunnel, then verify your `44.x.x.x` IP appears:
+3. Enable and start your 44Net tunnel:
    ```bash
    sudo systemctl enable --now wg-quick@wg0
+   ```
+   Then check that your `44.x.x.x` address appears next to `wg0`:
+   ```bash
    ip -br a
    ```
 
@@ -38,9 +44,12 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
    ```bash
    curl -fsSL tailscale.com/install.sh | sh
    ```
-2. Enable the Tailscale service and authenticate your node:
+2. Enable the Tailscale service:
    ```bash
    sudo systemctl enable --now tailscaled
+   ```
+   Then log your node in to Tailscale:
+   ```bash
    sudo tailscale up --accept-dns=false
    ```
    *(`--accept-dns=false` stops Tailscale from rewriting `/etc/resolv.conf`.)*
@@ -52,14 +61,15 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 Now that both 44Net (`wg0`) and Tailscale (`tailscale0`) are installed, run the coexistence script so they do not conflict over routing tables or drop on cellular/Wi-Fi hotspots:
 
 ```bash
-git clone https://github.com/k4jlb/asl3-44net-tailscale.git
-cd asl3-44net-tailscale
-sudo bash setup-44net-tailscale.sh
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
 ```
 
-It shows what it will change and asks before doing anything. It does not restart WireGuard or Tailscale. Reboot when convenient, then check everything:
+It prints the script's fingerprint (compare it with the one in the README), shows what it will change, and asks before doing anything. It does not restart WireGuard or Tailscale. Reboot when convenient:
 ```bash
 sudo reboot
+```
+Then log back in and check everything:
+```bash
 sudo bash setup-44net-tailscale.sh --check
 ```
 

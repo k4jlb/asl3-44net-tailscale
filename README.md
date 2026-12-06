@@ -18,8 +18,11 @@ You need, already working:
 
 1. **44Net** set up in `/etc/wireguard/wg0.conf` (from the 44Net portal). Remove any
    `DNS =` line from that file.
-2. **Tailscale** installed and logged in, started with
-   `sudo tailscale up --accept-dns=false`.
+2. **Tailscale** installed and logged in, started with:
+
+   ```
+   sudo tailscale up --accept-dns=false
+   ```
 
 New to either one? Follow **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first.
 
@@ -53,8 +56,19 @@ sudo bash setup-44net-tailscale.sh --check
 
 Every line should say **OK**.
 
-Prefer git? `git clone https://github.com/k4jlb/asl3-44net-tailscale.git`, then
-`cd asl3-44net-tailscale` and `sudo bash setup-44net-tailscale.sh`.
+Prefer git? Run these one at a time:
+
+```
+git clone https://github.com/k4jlb/asl3-44net-tailscale.git
+```
+
+```
+cd asl3-44net-tailscale
+```
+
+```
+sudo bash setup-44net-tailscale.sh
+```
 
 ## What it changes, in plain words
 
@@ -77,15 +91,35 @@ you add a new Wi-Fi network); it only changes what is missing.
 
 ## Check, undo, update
 
-| To... | Run this |
-|---|---|
-| Check everything (changes nothing) | `sudo bash setup-44net-tailscale.sh --check` |
-| Undo it all | `sudo bash setup-44net-tailscale.sh --undo` then `sudo reboot` |
-| See the version | `bash setup-44net-tailscale.sh --version` |
-| Update | Paste the one line above again |
+**Check everything** (changes nothing):
+
+```
+sudo bash setup-44net-tailscale.sh --check
+```
+
+**Undo it all**, then reboot:
+
+```
+sudo bash setup-44net-tailscale.sh --undo
+```
+
+```
+sudo reboot
+```
+
+**See the version:**
+
+```
+bash setup-44net-tailscale.sh --version
+```
+
+**Update:** paste the one line under Quick install again.
 
 If the script is no longer in your home folder, download it again first:
-`cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh`
+
+```
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
+```
 
 Undoing by hand, the backup files, and DNS: **[ROLLBACK.md](ROLLBACK.md)**.
 What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
@@ -96,8 +130,12 @@ What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
   that off. In the Tailscale admin page, open the node and choose **Disable key expiry**.
 - **If the 44Net portal ever shows a new gateway address,** update the `Endpoint =`
   line in `/etc/wireguard/wg0.conf`.
-- **Car nodes:** shut down with `sudo shutdown -h now` when you can. Pulling power on a
-  running Pi can damage the SD card or SSD.
+- **Car nodes:** shut down with this when you can. Pulling power on a running Pi can
+  damage the SD card or SSD.
+
+  ```
+  sudo shutdown -h now
+  ```
 - **Don't use `ufw` on ASL3.** ASL3 already uses firewalld; two firewalls fight.
 - **Older hand-made fix:** if you earlier made `/usr/local/sbin/ts-route-fix.sh` by hand,
   it is no longer needed. Leaving it is harmless.

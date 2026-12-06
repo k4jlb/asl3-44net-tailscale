@@ -2,17 +2,38 @@
 
 Do these every time `setup-44net-tailscale.sh` changes.
 
-1. Get the new script from Claude and try it on a test node first:
-   `sudo bash setup-44net-tailscale.sh --check`, then run it, reboot, and `--check` again.
+1. Get the new script from Claude and try it on a test node first. Check:
+
+   ```
+   sudo bash setup-44net-tailscale.sh --check
+   ```
+
+   Run it:
+
+   ```
+   sudo bash setup-44net-tailscale.sh
+   ```
+
+   Reboot, then run the check again.
+
 2. In the script, the line `SCRIPT_VERSION="..."` near the top must have the new number.
 3. On GitHub, upload the new `setup-44net-tailscale.sh` (**Add file > Upload files**),
    write a short note in the "Commit message" box, and click **Commit changes**.
-4. In `README.md`, replace the fingerprint line with the new one
-   (`sha256sum setup-44net-tailscale.sh`) and the version number at the top.
+4. In `README.md`, replace the fingerprint line with the new one and the version number
+   at the top. Get the new fingerprint with:
+
+   ```
+   sha256sum setup-44net-tailscale.sh
+   ```
+
 5. In `CHANGELOG.md`, add a dated entry at the top saying what changed.
-6. Check GitHub really serves the new file (the part after `?` skips GitHub's held copy);
-   the line it prints must equal the fingerprint in README.md:
-   `curl -fsSL "https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh?x=$(date +%s)" | sha256sum`
+6. Check GitHub really serves the new file (the part after `?` skips GitHub's held copy).
+   The line it prints must equal the fingerprint in README.md:
+
+   ```
+   curl -fsSL "https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh?x=$(date +%s)" | sha256sum
+   ```
+
 7. LAST: change `VERSION` to the new number (digits and dots only, one line, for example `1.0.1`).
 
 Never put a node number, call sign, key, password or address of your own in any of these files.
