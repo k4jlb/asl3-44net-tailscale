@@ -1,7 +1,7 @@
 This was brought to us from BUBBA KD4HZN
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup (BETA)
 
-Version 1.0.1. Maintained by K4JLB.
+Version 1.0.2. Maintained by K4JLB.
 
 > **⚠️ BETA NOTICE — USE AT YOUR OWN RISK**  
 > This script is in **BETA** for AllStarLink 3 (ASL3) nodes. It is provided as is, with no warranty.
@@ -66,7 +66,7 @@ What it does, in order:
 
 1. Downloads the script into your home folder (it stays there for the check and undo).
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
-   `989575ec23e17960268fb8d70baebb5aa53771af4f27661eac873bc661fe9a26`
+   `e0ca18bf825aba5bed15afa582f340401fcd57c964d00973ef327f9ce8db9897`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 
@@ -110,7 +110,9 @@ sudo bash setup-44net-tailscale.sh
 - **DNS stays put:** `/etc/resolv.conf` is locked so Tailscale, Wi-Fi or a hotspot
   can't overwrite it.
 - **After a power cut** (car nodes), the clock and DNS can fix themselves even before
-  44Net is back, so the tunnel reconnects in seconds instead of up to an hour.
+  44Net is back, so the tunnel reconnects in seconds instead of up to an hour. No clock
+  battery needed. Tested on a real Raspberry Pi 5 cold boot with no clock battery. This
+  lives in its own small file (`clock-fix.conf`) and does not touch `wg0.conf`.
 - **44Net server by address:** if your `wg0.conf` names the server, the name is
   swapped for its IP address so the tunnel can start before DNS works.
 
@@ -158,6 +160,9 @@ What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
   that off. In the Tailscale admin page, open the node and choose **Disable key expiry**.
 - **If the 44Net portal ever shows a new gateway address,** update the `Endpoint =`
   line in `/etc/wireguard/wg0.conf`.
+- **iPhone hotspot:** turn the hotspot on first and leave the **Personal Hotspot** screen
+  open on the iPhone, then power up the node. Otherwise the node may not see the hotspot
+  and won't join it.
 - **Car nodes:** shut down with this when you can. Pulling power on a running Pi can
   damage the SD card or SSD.
 

@@ -3,6 +3,17 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-06 (version 1.0.2)
+- Clock fix for power cuts now lives in its own systemd drop-in,
+  `/etc/systemd/system/wg-quick@wg0.service.d/clock-fix.conf`, instead of inside `wg0.conf`.
+  It adds rules 5001 to 5003 (time and DNS go straight out Wi-Fi) each time 44Net starts, and
+  every line is allowed to fail without stopping 44Net. Tested on a real Raspberry Pi 5 cold
+  boot with no clock battery: rules back at boot, clock synchronized, node registered.
+  Re-running the script moves these rules out of `wg0.conf` if an older version put them there.
+  `--undo` removes the file and the rules.
+- README: tip to turn the iPhone hotspot on, with the Personal Hotspot screen open, before
+  powering the node.
+
 ## 2026-12-06 (version 1.0.1)
 - The script now stops, changing nothing, if 44Net (`wg0`) is not running or Tailscale is
   not installed and logged in, and says what to do.
