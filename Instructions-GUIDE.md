@@ -18,9 +18,10 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 ## Step 2: Install & Configure 44Net (WireGuard)
 1. Install WireGuard:
    ```bash
-   sudo apt install -y wireguard resolvconf
+   sudo apt install -y wireguard-tools
    ```
-2. Place your 44Net WireGuard configuration file (from your 44Net tunnel provider / ARDC portal) into `/etc/wireguard/wg0.conf` and secure its permissions:
+   *(Do not install `resolvconf` or `systemd-resolved`: they take over `/etc/resolv.conf` and can break DNS on the node.)*
+2. Place your 44Net WireGuard configuration file (from your 44Net tunnel provider / ARDC portal) into `/etc/wireguard/wg0.conf`. **Delete the `DNS =` line** from it (DNS comes from `/etc/resolv.conf`), and use the gateway's IP address on the `Endpoint =` line. Then secure its permissions:
    ```bash
    sudo chmod 600 /etc/wireguard/wg0.conf
    ```
@@ -40,8 +41,9 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 2. Enable the Tailscale service and authenticate your node:
    ```bash
    sudo systemctl enable --now tailscaled
-   sudo tailscale up
+   sudo tailscale up --accept-dns=false
    ```
+   *(`--accept-dns=false` stops Tailscale from rewriting `/etc/resolv.conf`.)*
    *(Open the login link printed in the terminal to approve the node in your Tailscale admin console.)*
 
 ---
@@ -50,30 +52,27 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 Now that both 44Net (`wg0`) and Tailscale (`tailscale0`) are installed, run the coexistence script so they do not conflict over routing tables or drop on cellular/Wi-Fi hotspots:
 
 ```bash
-git clone git@github.com:k4jlb/asl3-44net-tailscale.git
+git clone https://github.com/k4jlb/asl3-44net-tailscale.git
 cd asl3-44net-tailscale
 sudo bash setup-44net-tailscale.sh
 ```
 
-Verify both tunnels are active at the same time:
+It shows what it will change and asks before doing anything. It does not restart WireGuard or Tailscale. Reboot when convenient, then check everything:
 ```bash
-tailscale status
-sudo asterisk -rx "iax2 show registry"
+sudo reboot
+sudo bash setup-44net-tailscale.sh --check
 ```
 
 ---
 
-## Step 5 (Recommended): Lock Down Firewall & Fail2Ban
-Because your 44Net IP (`44.x.x.x`) is publicly routable on the internet, lock down your firewall so **only AllStarLink (`4569/udp`)** is open on 44Net, while **Tailscale** and your local LAN have full access to Cockpit (`9090`), SSH (`22`), AMI (`5038`), and web dashboards:
+## Step 5: Firewall (done by the script) & Fail2Ban (optional)
+ASL3 uses **firewalld**. The script puts `wg0` in its own `44net` zone so **only AllStarLink (`4569/udp`)** is open on your public 44Net IP, and puts `tailscale0` in a `tailnet` zone with only SSH (`22`), web dashboards (`80`/`443`), Cockpit (`9090`), IAX2 (`4569`), AMI (`5038`) and `8088`.
 
+**Do not install or enable `ufw` on ASL3.** Two firewalls at once fight each other and can lock you out.
+
+Optional, to slow down password guessing on SSH:
 ```bash
-sudo apt install -y ufw fail2ban
-sudo ufw default deny incoming
-sudo ufw default allow outgoing
-sudo ufw allow in on tailscale0
-sudo ufw allow from 192.168.0.0/16
-sudo ufw allow in on wg0 to any port 4569 proto udp
-sudo ufw enable
+sudo apt install -y fail2ban
 ```
 
-*(Once `ufw` is enabled, bookmark your **Tailscale IP**—for example `https://100.x.x.x:9090`—for Cockpit, Allmon3, and Node Control!)*
+*(Bookmark your **Tailscale IP**, for example `https://100.x.x.x:9090`, for Cockpit, Allmon3 and Node Control.)*

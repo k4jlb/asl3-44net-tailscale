@@ -2,31 +2,214 @@
 # ==============================================================================
 # 44Net (WireGuard) + Tailscale Coexistence & Mobile Resilience Setup [BETA]
 # Designed for AllStarLink 3 (ASL3) / Debian / Raspberry Pi Nodes
+# Originally from BUBBA KD4HZN.
+#
+# Usage:
+#   sudo bash setup-44net-tailscale.sh          set up (asks once before changing)
+#   sudo bash setup-44net-tailscale.sh -y       set up without asking
+#   sudo bash setup-44net-tailscale.sh --check  read-only health check
+#   sudo bash setup-44net-tailscale.sh --undo   put things back (see README)
+#
+# Safe to run more than once. It never restarts WireGuard or Tailscale, so an
+# SSH session over Tailscale is not cut. Changes that need a restart take
+# effect at the next reboot.
 # ==============================================================================
 
 set -euo pipefail
+umask 077   # wg0.conf and its backups hold the private key
 
-WG_CONF="/etc/wireguard/wg0.conf"
-OVERRIDE_DIR="/etc/systemd/system/wg-quick@wg0.service.d"
+WG_IF="wg0"
+WG_DIR="/etc/wireguard"
+WG_CONF="${WG_DIR}/${WG_IF}.conf"
+ORIG_BACKUP="${WG_CONF}.before-setup"          # first-run copy, never overwritten
+OVERRIDE_DIR="/etc/systemd/system/wg-quick@${WG_IF}.service.d"
 OVERRIDE_FILE="${OVERRIDE_DIR}/mobile-resilience.conf"
+SYSCTL_FILE="/etc/sysctl.d/90-asl3-disable-ipv6.conf"
+NM_DNS_FILE="/etc/NetworkManager/conf.d/90-asl3-dns-none.conf"
+RESOLV="/etc/resolv.conf"
+STATE_DIR="/var/lib/asl3-44net-tailscale"   # remembers what this script did, for --undo
+TS_DROPIN_DIR="/etc/systemd/system/tailscaled.service.d"
 
-POSTUP_RULE="PostUp = ip rule del to 100.64.0.0/10 lookup 52 2>/dev/null || true; ip rule add to 100.64.0.0/10 lookup 52 priority 5000; ip rule del fwmark 0x80000/0xff0000 lookup main 2>/dev/null || true; ip rule add fwmark 0x80000/0xff0000 lookup main priority 4900"
-PREDOWN_RULE="PreDown = ip rule del to 100.64.0.0/10 lookup 52 2>/dev/null || true; ip rule del fwmark 0x80000/0xff0000 lookup main 2>/dev/null || true"
+# firewalld zones
+WG_ZONE="44net"              # wg0: public 44Net address, AllStar (IAX2 UDP 4569) only
+TS_ZONE="tailnet"            # tailscale0: only the management services below
+OLD_TS_ZONE="allstarlink"    # ASL3 default zone (used by --undo)
+TS_SERVICES="ssh http https cockpit iax2"   # SSH, Allmon/Supermon web pages, Cockpit, AllStar links over Tailscale
+TS_PORTS="5038/tcp 8088/tcp"           # Asterisk Manager (NodeRemote/Node Control), Asterisk HTTP
 
-if [[ $EUID -ne 0 ]]; then
-  echo "Error: Please run this script with sudo (e.g., sudo bash $0)"
-  exit 1
-fi
+RULES_MARK="asl3-44net-tailscale-rules"
+NOTE_MARK="[asl3-44net-tailscale]"
 
-echo "=== 44Net (WireGuard) + Tailscale Coexistence Setup [BETA] ==="
-echo "NOTE: Beta test script - automatic backup of wg0.conf will be created first."
+# Policy rules added when wg0 comes up (priority, selector).
+#  5000  Tailscale addresses always use Tailscale's table 52, never the 44Net tunnel.
+#  4900  Tailscale's own encrypted packets (fwmark 0x80000) go straight out Wi-Fi,
+#        so Tailscale keeps working even when 44Net is down.
+#  5001-5003  Time (NTP) and DNS go straight out Wi-Fi. A Pi has no clock battery;
+#        after a power cut its clock starts behind, the 44Net server rejects the
+#        WireGuard handshake until the clock is right, and the clock can't be set
+#        through a tunnel that is down. These rules break that loop.
+RULES=(
+  "4900|fwmark 0x80000/0xff0000 lookup main"
+  "5000|to 100.64.0.0/10 lookup 52"
+  "5001|ipproto udp dport 123 lookup main"
+  "5002|ipproto udp dport 53 lookup main"
+  "5003|ipproto tcp dport 53 lookup main"
+)
 
-# 1. Verify WireGuard config exists (or create a generic template)
-if [[ ! -f "$WG_CONF" ]]; then
-  echo "No existing $WG_CONF found. Creating a blank template..."
-  mkdir -p /etc/wireguard
-  chmod 700 /etc/wireguard
-  cat > "$WG_CONF" << 'EOF'
+say()  { echo "$*"; }
+ok()   { echo "  OK    $*"; }
+warn() { echo "  WARN  $*"; }
+bad()  { echo "  FAIL  $*"; }
+die()  { echo "ERROR: $*" >&2; exit 1; }
+
+have() { command -v "$1" >/dev/null 2>&1; }
+fw_active() { have firewall-cmd && systemctl is-active --quiet firewalld; }
+nm_active() { have nmcli && systemctl is-active --quiet NetworkManager; }
+
+# Build the PostUp / PreDown command strings. wg-quick runs hooks with "set -e",
+# so every command must succeed or wg0 is torn down: hence "|| true" and loops.
+build_hooks() {
+  local entry prio sel up="" down=""
+  for entry in "${RULES[@]}"; do
+    prio="${entry%%|*}"; sel="${entry#*|}"
+    up+="while ip rule del ${sel} 2>/dev/null; do :; done; ip rule add ${sel} priority ${prio} || true; "
+    down+="while ip rule del ${sel} 2>/dev/null; do :; done; "
+  done
+  POSTUP_CMDS="${up%; }"
+  PREDOWN_CMDS="${down%; }"
+}
+
+# ------------------------------------------------------------------------------
+# --check : read-only health check
+# ------------------------------------------------------------------------------
+do_check() {
+  set +e   # read-only: keep going past any failed test
+  local ip hs now age entry sel
+  say "=== 1. 44Net tunnel (${WG_IF}) ==="
+  if ip link show "$WG_IF" >/dev/null 2>&1; then
+    ok "${WG_IF} is up: $(ip -4 -br addr show "$WG_IF" | awk '{print $3}')"
+    hs=$(wg show "$WG_IF" latest-handshakes 2>/dev/null | awk '{print $2}' | sort -n | tail -1)
+    now=$(date +%s)
+    if [[ -n "${hs:-}" && "$hs" != "0" ]]; then
+      age=$(( now - hs ))
+      if (( age < 180 )); then ok "last handshake ${age}s ago"; else warn "last handshake ${age}s ago (should be under 3 minutes)"; fi
+    else
+      bad "no handshake with the 44Net server yet"
+    fi
+  else
+    bad "${WG_IF} is not up (try: sudo systemctl status wg-quick@${WG_IF})"
+  fi
+  ip=$(curl -4 -s --max-time 10 ifconfig.me 2>/dev/null || true)
+  if [[ "$ip" == 44.* ]]; then ok "internet sees this node as ${ip}"; else warn "internet sees this node as '${ip:-no answer}' (expected a 44.x address)"; fi
+
+  say "=== 2. Routing rules ==="
+  for entry in "${RULES[@]}"; do
+    sel="${entry#*|}"
+    if ip rule show | grep -qF "$sel"; then ok "$(ip rule show | grep -F "$sel" | head -1)"; else bad "missing rule: ${sel}"; fi
+  done
+
+  say "=== 3. Tailscale ==="
+  if have tailscale && tailscale status >/dev/null 2>&1; then
+    ok "Tailscale up: $(tailscale ip -4 2>/dev/null | head -1)"
+  else
+    warn "Tailscale not running or not logged in"
+  fi
+
+  say "=== 4. Firewall zones ==="
+  if fw_active; then
+    firewall-cmd --get-active-zones | sed 's/^/        /'
+    if [[ "$(firewall-cmd --get-zone-of-interface="$WG_IF" 2>/dev/null)" == "$WG_ZONE" ]]; then
+      ok "${WG_IF} is in zone ${WG_ZONE} (open: $(firewall-cmd --zone="$WG_ZONE" --list-services) $(firewall-cmd --zone="$WG_ZONE" --list-ports))"
+    else
+      bad "${WG_IF} is NOT in zone ${WG_ZONE}: SSH/web may be open to the internet"
+    fi
+    if [[ "$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null)" == "$TS_ZONE" ]]; then
+      ok "tailscale0 is in zone ${TS_ZONE} (open: $(firewall-cmd --zone="$TS_ZONE" --list-services) $(firewall-cmd --zone="$TS_ZONE" --list-ports))"
+    else
+      warn "tailscale0 is not in zone ${TS_ZONE}"
+    fi
+  else
+    warn "firewalld is not running"
+  fi
+
+  say "=== 5. IPv6 (should be off) ==="
+  if ip -6 addr show scope global 2>/dev/null | grep -q inet6; then
+    bad "IPv6 addresses found:"; ip -6 -br addr show scope global | sed 's/^/        /'
+  else
+    ok "no global IPv6 addresses"
+  fi
+
+  say "=== 6. DNS (${RESOLV}) ==="
+  if [[ -L "$RESOLV" ]]; then
+    warn "${RESOLV} is a link to $(readlink "$RESOLV")"
+  else
+    grep -E '^[[:space:]]*nameserver' "$RESOLV" 2>/dev/null | sed 's/^/        /' || bad "no nameserver lines"
+    if lsattr "$RESOLV" 2>/dev/null | awk '{print $1}' | grep -q i; then ok "locked (immutable)"; else warn "not locked"; fi
+  fi
+  if getent ahostsv4 register.allstarlink.org >/dev/null 2>&1; then ok "DNS lookups work"; else bad "DNS lookup failed"; fi
+
+  say "=== 7. AllStar registration ==="
+  if have asterisk; then
+    asterisk -rx "rpt show registrations" 2>/dev/null | sed 's/^/        /' || warn "could not ask Asterisk"
+  else
+    warn "asterisk command not found"
+  fi
+}
+
+# ------------------------------------------------------------------------------
+# --undo : put things back the way they were before the first run
+# ------------------------------------------------------------------------------
+do_undo() {
+  say "=== Undo ==="
+  if [[ -f "$ORIG_BACKUP" ]]; then
+    cp -a "$ORIG_BACKUP" "$WG_CONF"
+    ok "restored ${WG_CONF} from ${ORIG_BACKUP}"
+  else
+    warn "${ORIG_BACKUP} not found; ${WG_CONF} left as is"
+  fi
+  if [[ -f "$OVERRIDE_FILE" ]]; then
+    rm -f "$OVERRIDE_FILE"
+    rmdir "$OVERRIDE_DIR" 2>/dev/null || true
+    systemctl daemon-reload
+    ok "removed ${OVERRIDE_FILE}"
+  fi
+  if [[ -f "$SYSCTL_FILE" ]]; then rm -f "$SYSCTL_FILE"; ok "removed ${SYSCTL_FILE}"; fi
+  if [[ -f "${STATE_DIR}/locked-resolv" ]]; then
+    chattr -i "$RESOLV" 2>/dev/null || true
+    rm -f "${STATE_DIR}/locked-resolv"
+    ok "unlocked ${RESOLV}"
+  elif lsattr "$RESOLV" 2>/dev/null | awk '{print $1}' | grep -q i; then
+    say "  ${RESOLV} was locked before this script ran; left locked (unlock: sudo chattr -i ${RESOLV})"
+  fi
+  if [[ -f "$NM_DNS_FILE" ]]; then rm -f "$NM_DNS_FILE"; ok "removed ${NM_DNS_FILE}"; fi
+  if fw_active && [[ "$(firewall-cmd --permanent --get-zone-of-interface=tailscale0 2>/dev/null || true)" == "$TS_ZONE" ]]; then
+    firewall-cmd --permanent --zone="$OLD_TS_ZONE" --change-interface=tailscale0 >/dev/null
+    firewall-cmd --reload >/dev/null
+    ok "moved tailscale0 back to zone ${OLD_TS_ZONE}"
+  fi
+  say ""
+  say "Left in place on purpose (they protect the node):"
+  say "  - wg0 stays in firewall zone ${WG_ZONE} (only AllStar open on your 44Net address)"
+  say "  - IPv6 stays off on your saved Wi-Fi/Ethernet connections (see README to turn back on)"
+  say "  - Tailscale keeps --accept-dns=false"
+  say "Nothing was restarted. Reboot to finish: sudo reboot"
+}
+
+# ------------------------------------------------------------------------------
+# setup
+# ------------------------------------------------------------------------------
+do_setup() {
+  local assume_yes="$1"
+
+  say "=== 44Net (WireGuard) + Tailscale Coexistence Setup [BETA] ==="
+  have ip || die "the 'ip' command is missing"
+  have wg-quick || die "WireGuard tools are not installed (sudo apt install -y wireguard-tools)"
+
+  # 1. wg0.conf must exist (or create a template)
+  if [[ ! -f "$WG_CONF" ]]; then
+    say "No existing ${WG_CONF} found. Creating a blank template..."
+    mkdir -p "$WG_DIR"; chmod 700 "$WG_DIR"
+    cat > "$WG_CONF" << 'EOF'
 [Interface]
 PrivateKey = YOUR_44NET_PRIVATE_KEY_HERE
 Address = 44.x.x.x/24
@@ -38,58 +221,237 @@ Endpoint = YOUR_44NET_GATEWAY_IP:44000
 PersistentKeepalive = 15
 AllowedIPs = 0.0.0.0/0
 EOF
-  chmod 600 "$WG_CONF"
-  echo "Created template at $WG_CONF. Fill in your keys/IP and re-run this script."
-  exit 0
-fi
+    chmod 600 "$WG_CONF"
+    say "Created template at ${WG_CONF}. Fill in your keys, address and gateway IP from"
+    say "the 44Net portal (leave out any 'DNS =' line), then run this script again."
+    exit 0
+  fi
+  grep -q 'YOUR_44NET_' "$WG_CONF" && die "${WG_CONF} still has template placeholders (YOUR_44NET_...). Fill them in first."
 
-# 2. Backup existing wg0.conf
-BACKUP_FILE="${WG_CONF}.bak.$(date +%Y%m%d-%H%M%S)"
-cp -a "$WG_CONF" "$BACKUP_FILE"
-echo "[1/4] Backed up existing config to $BACKUP_FILE"
+  local n_iface
+  n_iface=$(grep -cE '^[[:space:]]*\[Interface\][[:space:]]*$' "$WG_CONF" || true)
+  [[ "$n_iface" == "1" ]] || die "${WG_CONF} must have exactly one [Interface] section (found ${n_iface}). Nothing changed."
 
-# 3. Cleanly insert Tailscale routing & fwmark bypass rules under [Interface]
-sed -i '/ip rule .* 100\.64\.0\.0\/10 lookup 52/d' "$WG_CONF"
-sed -i '/ip rule .* 0x80000\/0xff0000 lookup main/d' "$WG_CONF"
-awk -v postup="$POSTUP_RULE" -v predown="$PREDOWN_RULE" '
-  /^\[Interface\]/ {
-    print
-    print postup
-    print predown
-    next
-  }
-  { print }
-' "$WG_CONF" > "${WG_CONF}.tmp" && mv "${WG_CONF}.tmp" "$WG_CONF"
-chmod 600 "$WG_CONF"
-echo "[2/4] Added Tailscale routing & fwmark bypass rules to $WG_CONF"
+  # 2. Endpoint: use an IP address, not a name (no DNS needed to bring up the tunnel)
+  local ep_lines ep_val ep_host="" ep_port="" ep_ip=""
+  ep_lines=$(grep -cE '^[[:space:]]*Endpoint[[:space:]]*=' "$WG_CONF" || true)
+  if [[ "$ep_lines" == "1" ]]; then
+    ep_val=$(grep -E '^[[:space:]]*Endpoint[[:space:]]*=' "$WG_CONF" | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*#.*$//; s/[[:space:]]+$//')
+    ep_host="${ep_val%:*}"; ep_port="${ep_val##*:}"
+    if [[ "$ep_host" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+      ep_host=""   # already an IP
+    elif [[ "$ep_host" == \[* ]]; then
+      warn "Endpoint is an IPv6 address; 44Net Connect is IPv4. Left as is."
+      ep_host=""
+    else
+      ep_ip=$(getent ahostsv4 "$ep_host" 2>/dev/null | awk 'NR==1{print $1}' || true)
+      if [[ -z "$ep_ip" ]]; then
+        warn "Could not look up Endpoint '${ep_host}'. Left as a name; put the gateway IP in by hand."
+        ep_host=""
+      fi
+    fi
+  elif [[ "$ep_lines" != "0" ]]; then
+    warn "More than one Endpoint line; Endpoint left as is."
+  fi
 
-# 4. Configure systemd drop-in for mobile hotspot / cellular resilience
-mkdir -p "$OVERRIDE_DIR"
-cat > "$OVERRIDE_FILE" << 'EOF'
+  # 3. Decide whether /etc/resolv.conf can be locked
+  local lock_dns=0
+  if [[ -L "$RESOLV" ]]; then
+    warn "${RESOLV} is a link ($(readlink "$RESOLV")), managed by another service. Not locking it."
+  elif ! grep -qE '^[[:space:]]*nameserver[[:space:]]+[0-9]' "$RESOLV" 2>/dev/null; then
+    warn "${RESOLV} has no nameserver lines. Not locking it. See README 'DNS'."
+  elif grep -qE '^[[:space:]]*nameserver[[:space:]]+(127\.0\.0\.53|100\.100\.100\.100)' "$RESOLV"; then
+    warn "${RESOLV} points at 127.0.0.53 or 100.100.100.100. Not locking it. See README 'DNS'."
+  else
+    lock_dns=1
+  fi
+
+  say ""
+  say "This will:"
+  say "  - add routing rules to ${WG_CONF} (backup made first if it changes)"
+  [[ -n "$ep_host" ]] && say "  - change Endpoint '${ep_host}' to its IP ${ep_ip}"
+  (( lock_dns )) && grep -qE '^[[:space:]]*DNS[[:space:]]*=' "$WG_CONF" && say "  - turn off the 'DNS =' line in ${WG_CONF}"
+  say "  - set boot order for wg-quick@${WG_IF}"
+  fw_active && say "  - firewall: ${WG_IF} -> zone ${WG_ZONE} (AllStar only), tailscale0 -> zone ${TS_ZONE} (${TS_SERVICES} ${TS_PORTS})"
+  say "  - turn IPv6 off"
+  (( lock_dns )) && say "  - lock ${RESOLV} so nothing overwrites it"
+  say "Nothing is restarted. Your connection will not drop."
+  if [[ "$assume_yes" != "1" ]]; then
+    local ans=""
+    read -r -p "Continue? [y/N] " ans || true
+    [[ "$ans" =~ ^[Yy] ]] || { say "Stopped. Nothing changed."; exit 0; }
+  fi
+  say ""
+
+  # 4. Write the new wg0.conf (one pass, validated, then swapped in)
+  build_hooks
+  local newconf
+  TMPDIR_SETUP=$(mktemp -d "${WG_DIR}/.setup.XXXXXX")
+  trap 'rm -rf "${TMPDIR_SETUP:-}"' EXIT
+  newconf="${TMPDIR_SETUP}/${WG_IF}.conf"
+
+  awk -v postup="PostUp = ${POSTUP_CMDS}" -v predown="PreDown = ${PREDOWN_CMDS}" \
+      -v rmark="$RULES_MARK" -v nmark="$NOTE_MARK" \
+      -v ephost="$ep_host" -v epip="$ep_ip" -v epport="$ep_port" -v lockdns="$lock_dns" '
+    # drop rule lines from earlier runs or hand edits, wherever they are
+    index($0, rmark) { next }
+    /^[ \t]*(PreUp|PostUp|PreDown|PostDown)[ \t]*=/ &&
+      ($0 ~ /100\.64\.0\.0\/10 lookup 52/ || $0 ~ /0x80000\/0xff0000 lookup main/ || $0 ~ /dport 123 lookup main/) { next }
+    /^[ \t]*\[Interface\][ \t]*$/ && !done {
+      print
+      print "# --- added by setup-44net-tailscale.sh (" rmark "): re-run the script instead of editing ---"
+      print postup
+      print predown
+      done = 1
+      next
+    }
+    ephost != "" && /^[ \t]*Endpoint[ \t]*=/ {
+      print "# " nmark " Endpoint was: " ephost ":" epport
+      print "Endpoint = " epip ":" epport
+      next
+    }
+    lockdns == "1" && /^[ \t]*DNS[ \t]*=/ {
+      print "# " nmark " turned off (DNS comes from /etc/resolv.conf): " $0
+      next
+    }
+    { print }
+  ' "$WG_CONF" > "$newconf"
+
+  [[ "$(grep -cE '^[[:space:]]*\[Interface\][[:space:]]*$' "$newconf" || true)" == "1" ]] || die "internal check failed ([Interface]). Nothing changed."
+  [[ "$(grep -c "^PostUp = ${POSTUP_CMDS:0:20}" "$newconf" || true)" == "1" ]] || die "internal check failed (PostUp). Nothing changed."
+  [[ "$(grep -c 'PrivateKey' "$newconf" || true)" == "$(grep -c 'PrivateKey' "$WG_CONF" || true)" ]] || die "internal check failed (PrivateKey). Nothing changed."
+  wg-quick strip "$newconf" >/dev/null || die "new config did not pass 'wg-quick strip'. Nothing changed."
+
+  if cmp -s "$newconf" "$WG_CONF"; then
+    ok "${WG_CONF} already up to date"
+  else
+    [[ -f "$ORIG_BACKUP" ]] || cp -a "$WG_CONF" "$ORIG_BACKUP"
+    local backup
+    backup="${WG_CONF}.bak.$(date +%Y%m%d-%H%M%S)"
+    cp -a "$WG_CONF" "$backup"
+    chmod 600 "$newconf"
+    mv -f "$newconf" "$WG_CONF"
+    ok "updated ${WG_CONF} (backup: ${backup}; original: ${ORIG_BACKUP})"
+  fi
+
+  # 5. systemd drop-in: wait for the network, retry endpoint lookups forever.
+  #    No ordering against tailscaled: the rules do not need it, and an
+  #    "After=tailscaled" here can form a boot-order loop with hand-made
+  #    tailscaled drop-ins that say "After=wg-quick@wg0".
+  mkdir -p "$OVERRIDE_DIR"
+  (umask 022; cat > "$OVERRIDE_FILE" << 'EOF'
+# Written by setup-44net-tailscale.sh
 [Unit]
-After=network-online.target nss-lookup.target tailscaled.service
-Wants=network-online.target nss-lookup.target
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 Environment=WG_ENDPOINT_RESOLUTION_RETRIES=infinity
 EOF
-echo "[3/4] Configured systemd boot-order and infinite endpoint retry override"
+  )
+  systemctl daemon-reload
+  systemctl enable "wg-quick@${WG_IF}" >/dev/null 2>&1 || true
+  systemctl enable tailscaled >/dev/null 2>&1 || true
+  ok "boot settings for wg-quick@${WG_IF}"
+  if grep -rqs 'wg-quick@wg0' "$TS_DROPIN_DIR" 2>/dev/null; then
+    warn "a tailscaled drop-in mentions wg-quick@wg0 (an older hand-made fix). It is not needed any more but is harmless; see README."
+  fi
 
-# 5. Reload systemd, enable tailscaled & WireGuard, and restart cleanly
-systemctl daemon-reload
-systemctl enable tailscaled >/dev/null 2>&1 || true
-systemctl enable wg-quick@wg0 >/dev/null 2>&1 || true
+  # 6. Firewall (firewalld, the ASL3 default)
+  if fw_active; then
+    local zones cur s p extra
+    zones=" $(firewall-cmd --permanent --get-zones) "
+    [[ "$zones" == *" ${WG_ZONE} "* ]] || firewall-cmd --permanent --new-zone="$WG_ZONE" >/dev/null
+    [[ "$zones" == *" ${TS_ZONE} "* ]] || firewall-cmd --permanent --new-zone="$TS_ZONE" >/dev/null
 
-if systemctl is-active --quiet wg-quick@wg0; then
-  systemctl restart wg-quick@wg0
-  echo "[4/4] Restarted wg-quick@wg0 with updated routing rules"
-else
-  echo "[4/4] Enabled wg-quick@wg0 (start with: sudo systemctl start wg-quick@wg0)"
-fi
+    cur=$(firewall-cmd --permanent --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
+    [[ "$cur" == "$WG_ZONE" ]] || firewall-cmd --permanent --zone="$WG_ZONE" --change-interface="$WG_IF" >/dev/null
+    firewall-cmd --permanent --zone="$WG_ZONE" --add-service=iax2 >/dev/null 2>&1 \
+      || firewall-cmd --permanent --zone="$WG_ZONE" --add-port=4569/udp >/dev/null
+    extra="$(firewall-cmd --permanent --zone="$WG_ZONE" --list-services | tr ' ' '\n' | grep -vx 'iax2' | tr '\n' ' ' || true)"
+    extra+="$(firewall-cmd --permanent --zone="$WG_ZONE" --list-ports)"
+    [[ -z "${extra// /}" ]] || warn "zone ${WG_ZONE} also allows: ${extra} (open to the whole internet; remove if not needed)"
 
-if systemctl is-active --quiet tailscaled; then
-  systemctl restart tailscaled
-fi
+    for s in $TS_SERVICES; do firewall-cmd --permanent --zone="$TS_ZONE" --add-service="$s" >/dev/null 2>&1 || warn "could not add service ${s}"; done
+    for p in $TS_PORTS;    do firewall-cmd --permanent --zone="$TS_ZONE" --add-port="$p"    >/dev/null 2>&1 || warn "could not add port ${p}"; done
+    cur=$(firewall-cmd --permanent --get-zone-of-interface=tailscale0 2>/dev/null || true)
+    [[ "$cur" == "$TS_ZONE" ]] || firewall-cmd --permanent --zone="$TS_ZONE" --change-interface=tailscale0 >/dev/null
 
-echo ""
-echo "Done! Verify routing rules with: ip rule show | grep -E '100\.64\.0\.0|0x80000'"
+    firewall-cmd --reload >/dev/null   # keeps open connections
+    ok "firewall: ${WG_IF} in ${WG_ZONE}, tailscale0 in ${TS_ZONE}"
+  else
+    warn "firewalld is not running; firewall not changed. Your 44Net address is public, so protect it (see README)."
+  fi
+
+  # 7. IPv6 off (44Net Connect is IPv4 only; a hotspot's IPv6 would go around it).
+  #    Loopback keeps IPv6 so local services that listen on ::1 keep working.
+  (umask 022; cat > "$SYSCTL_FILE" << 'EOF'
+# Written by setup-44net-tailscale.sh: IPv6 off except loopback
+net.ipv6.conf.all.disable_ipv6 = 1
+net.ipv6.conf.default.disable_ipv6 = 1
+net.ipv6.conf.lo.disable_ipv6 = 0
+EOF
+  )
+  if nm_active; then
+    local uuid type
+    while IFS=: read -r uuid type; do
+      case "$type" in
+        802-3-ethernet|802-11-wireless)
+          if [[ "$(nmcli -g ipv6.method connection show "$uuid" 2>/dev/null)" != "disabled" ]]; then
+            nmcli connection modify "$uuid" ipv6.method disabled \
+              && ok "IPv6 off for connection '$(nmcli -g connection.id connection show "$uuid")' (applies next time it connects)"
+          fi ;;
+      esac
+    done < <(nmcli -t -f UUID,TYPE connection show)
+  fi
+  ok "IPv6 off from next boot (${SYSCTL_FILE})"
+
+  # 8. Keep /etc/resolv.conf from being overwritten
+  if (( lock_dns )); then
+    if have tailscale && tailscale status >/dev/null 2>&1; then
+      if tailscale set --accept-dns=false >/dev/null 2>&1; then
+        ok "Tailscale will not change DNS"
+      else
+        warn "could not run 'tailscale set --accept-dns=false'"
+      fi
+    fi
+    if [[ -d "$(dirname "$NM_DNS_FILE")" ]]; then
+      (umask 022; printf '# Written by setup-44net-tailscale.sh\n[main]\ndns=none\n' > "$NM_DNS_FILE")
+      ok "NetworkManager will not change DNS (from next boot)"
+    fi
+    if lsattr "$RESOLV" 2>/dev/null | awk '{print $1}' | grep -q i; then
+      ok "${RESOLV} already locked"
+    elif chattr +i "$RESOLV" 2>/dev/null; then
+      mkdir -p "$STATE_DIR"; : > "${STATE_DIR}/locked-resolv"
+      ok "locked ${RESOLV}"
+    else
+      warn "could not lock ${RESOLV}"
+    fi
+  fi
+
+  # 9. Apply routing rules now if wg0 is already up (no restart needed)
+  if ip link show "$WG_IF" >/dev/null 2>&1; then
+    bash -c "$POSTUP_CMDS"
+    ok "routing rules active now"
+  else
+    say "  ${WG_IF} is not up; rules will be added when it starts."
+  fi
+
+  say ""
+  say "Done. Nothing was restarted. To test everything, reboot when convenient:"
+  say "    sudo reboot"
+  say "then run:"
+  say "    sudo bash $0 --check"
+  say "To undo:  sudo bash $0 --undo"
+}
+
+[[ $EUID -eq 0 ]] || die "Please run this script with sudo (e.g., sudo bash $0)"
+
+case "${1:-}" in
+  --check) do_check ;;
+  --undo)  do_undo ;;
+  -y|--yes) do_setup 1 ;;
+  "")      do_setup 0 ;;
+  -h|--help) sed -n '2,17p' "$0" ;;
+  *) die "unknown option '$1' (use --check, --undo, -y or --help)" ;;
+esac
