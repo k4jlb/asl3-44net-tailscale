@@ -17,7 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.1.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="1.2.0"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -40,6 +40,11 @@ TS_ZONE="tailnet"            # tailscale0: only the management services below
 OLD_TS_ZONE="allstarlink"    # ASL3 default zone (used by --undo)
 TS_SERVICES="ssh http https cockpit iax2"   # SSH, Allmon/Supermon web pages, Cockpit, AllStar links over Tailscale
 TS_PORTS="5038/tcp 8088/tcp"           # Asterisk Manager (NodeRemote/Node Control), Asterisk HTTP
+
+# /etc/resolv.conf is only locked when every nameserver is one of these public
+# resolvers. A home router address (e.g. 192.168.1.1) does not exist on a phone
+# hotspot, so locking it in would leave a car node with no DNS.
+PUBLIC_DNS="1.1.1.1 1.0.0.1 8.8.8.8 8.8.4.4 9.9.9.9 149.112.112.112 208.67.222.222 208.67.220.220"
 
 RULES_MARK="asl3-44net-tailscale-rules"
 NOTE_MARK="[asl3-44net-tailscale]"
@@ -74,12 +79,20 @@ have() { command -v "$1" >/dev/null 2>&1; }
 fw_active() { have firewall-cmd && systemctl is-active --quiet firewalld; }
 nm_active() { have nmcli && systemctl is-active --quiet NetworkManager; }
 
+# Permanent zone of an interface, or empty if it has none ("no zone").
+zone_of() {
+  local z
+  z=$(firewall-cmd --permanent --get-zone-of-interface="$1" 2>/dev/null || true)
+  [[ "$z" == "no zone" ]] && z=""
+  echo "$z"
+}
+
 # If wg0 already sits in a zone of its own (not the default zone or a broad one),
 # keep using that zone instead of making a second one.
 pick_wg_zone() {
   local cur def
   fw_active || return 0
-  cur=$(firewall-cmd --permanent --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
+  cur=$(zone_of "$WG_IF")
   def=$(firewall-cmd --get-default-zone 2>/dev/null || true)
   case "$cur" in
     ""|"$def"|allstarlink|public|trusted|home|internal|work|external|dmz) ;;
@@ -89,12 +102,16 @@ pick_wg_zone() {
 
 # Build the PostUp / PreDown command strings. wg-quick runs hooks with "set -e",
 # so every command must succeed or wg0 is torn down: hence "|| true" and loops.
+# Every delete names the priority, so it only removes this script's own rule.
+# Tailscale has an identical-looking rule of its own at priority 5210
+# ("fwmark 0x80000/0xff0000 lookup main"); a delete without a priority would
+# remove that one too.
 build_hooks() {
   local entry prio sel up="" down=""
   for entry in "${RULES[@]}"; do
     prio="${entry%%|*}"; sel="${entry#*|}"
-    up+="while ip rule del ${sel} 2>/dev/null; do :; done; ip rule add ${sel} priority ${prio} || true; "
-    down+="while ip rule del ${sel} 2>/dev/null; do :; done; "
+    up+="while ip rule del ${sel} priority ${prio} 2>/dev/null; do :; done; ip rule add ${sel} priority ${prio} || true; "
+    down+="while ip rule del ${sel} priority ${prio} 2>/dev/null; do :; done; "
   done
   POSTUP_CMDS="${up%; }"
   PREDOWN_CMDS="${down%; }"
@@ -105,7 +122,7 @@ build_hooks() {
 # ------------------------------------------------------------------------------
 do_check() {
   set +e   # read-only: keep going past any failed test
-  local ip hs now age entry sel
+  local ip hs now age entry sel prio line
   say "=== 1. 44Net tunnel (${WG_IF}) ==="
   if ip link show "$WG_IF" >/dev/null 2>&1; then
     ok "${WG_IF} is up: $(ip -4 -br addr show "$WG_IF" | awk '{print $3}')"
@@ -125,8 +142,10 @@ do_check() {
 
   say "=== 2. Routing rules ==="
   for entry in "${RULES[@]}" "${CLOCK_RULES[@]}"; do
-    sel="${entry#*|}"
-    if ip rule show | grep -qF "$sel"; then ok "$(ip rule show | grep -F "$sel" | head -1)"; else bad "missing rule: ${sel}"; fi
+    prio="${entry%%|*}"; sel="${entry#*|}"
+    # Match the priority too: Tailscale's own 5210 rule looks the same as 4900.
+    line=$(ip rule show | grep "^${prio}:" | grep -F "$sel" | head -1)
+    if [[ -n "$line" ]]; then ok "$line"; else bad "missing rule ${prio}: ${sel}"; fi
   done
 
   say "=== 3. Tailscale ==="
@@ -204,7 +223,7 @@ do_undo() {
       if [[ "$f" == "$CLOCK_FILE" ]]; then
         for entry in "${CLOCK_RULES[@]}"; do
           # shellcheck disable=SC2086  # selector words must split
-          while ip rule del ${entry#*|} 2>/dev/null; do :; done
+          while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
         done
       fi
     else
@@ -222,13 +241,24 @@ do_undo() {
   fi
   if [[ -f "$NM_DNS_FILE" ]]; then rm -f "$NM_DNS_FILE"; ok "removed ${NM_DNS_FILE}"; fi
   if fw_active && [[ "$(firewall-cmd --permanent --get-zone-of-interface=tailscale0 2>/dev/null || true)" == "$TS_ZONE" ]]; then
-    firewall-cmd --permanent --zone="$OLD_TS_ZONE" --change-interface=tailscale0 >/dev/null
+    local back="$OLD_TS_ZONE"
+    if [[ -f "${STATE_DIR}/tailscale0-zone" ]]; then
+      back=$(cat "${STATE_DIR}/tailscale0-zone")
+    fi
+    if [[ -z "$back" || "$back" == "(default)" ]]; then
+      # It had no zone of its own before: take it out, so it falls back to the default zone.
+      firewall-cmd --permanent --zone="$TS_ZONE" --remove-interface=tailscale0 >/dev/null
+      ok "took tailscale0 out of zone ${TS_ZONE} (back to the default zone, as before)"
+    else
+      firewall-cmd --permanent --zone="$back" --change-interface=tailscale0 >/dev/null
+      ok "moved tailscale0 back to zone ${back}"
+    fi
     firewall-cmd --reload >/dev/null
-    ok "moved tailscale0 back to zone ${OLD_TS_ZONE}"
+    rm -f "${STATE_DIR}/tailscale0-zone"
   fi
   say ""
   say "Left in place on purpose (they protect the node):"
-  say "  - wg0 stays in firewall zone ${WG_ZONE} (only AllStar open on your 44Net address)"
+  say "  - wg0 stays in firewall zone ${WG_ZONE} (check what is open: sudo firewall-cmd --zone=${WG_ZONE} --list-all)"
   say "  - IPv6 stays off on your saved Wi-Fi/Ethernet connections (see README to turn back on)"
   say "  - Tailscale keeps --accept-dns=false"
   say "Nothing was restarted. Reboot to finish: sudo reboot"
@@ -309,17 +339,27 @@ EOF
     warn "More than one Endpoint line; Endpoint left as is."
   fi
 
-  # 3. Decide whether /etc/resolv.conf can be locked
-  local lock_dns=0
+  # 3. Decide whether /etc/resolv.conf can be locked: only when every nameserver
+  #    is a public resolver that works on any connection (home Wi-Fi or hotspot).
+  local lock_dns=0 ns ns_all="" ns_other=""
   pick_wg_zone
   if [[ -L "$RESOLV" ]]; then
     warn "${RESOLV} is a link ($(readlink "$RESOLV")), managed by another service. Not locking it."
-  elif ! grep -qE '^[[:space:]]*nameserver[[:space:]]+[0-9]' "$RESOLV" 2>/dev/null; then
-    warn "${RESOLV} has no nameserver lines. Not locking it. See README 'DNS'."
-  elif grep -qE '^[[:space:]]*nameserver[[:space:]]+(127\.0\.0\.53|100\.100\.100\.100)' "$RESOLV"; then
-    warn "${RESOLV} points at 127.0.0.53 or 100.100.100.100. Not locking it. See README 'DNS'."
   else
-    lock_dns=1
+    while read -r ns; do
+      [[ -n "$ns" ]] || continue
+      ns_all+="${ns} "
+      [[ " ${PUBLIC_DNS} " == *" ${ns} "* ]] || ns_other+="${ns} "
+    done < <(awk '$1 == "nameserver" {print $2}' "$RESOLV" 2>/dev/null || true)
+    if [[ -z "$ns_all" ]]; then
+      warn "${RESOLV} has no nameserver lines. Not locking it. See ROLLBACK.md 'DNS'."
+    elif [[ -n "$ns_other" ]]; then
+      warn "${RESOLV} uses ${ns_other% } (not a public resolver). Not locking it:"
+      warn "a home router or local address may not exist on a phone hotspot."
+      warn "To lock DNS, put only public ones in (e.g. 1.1.1.1 and 8.8.8.8) and run this again. See ROLLBACK.md 'DNS'."
+    else
+      lock_dns=1
+    fi
   fi
 
   say ""
@@ -442,10 +482,23 @@ EOF
     extra+="$(firewall-cmd --permanent --zone="$WG_ZONE" --list-ports)"
     [[ -z "${extra// /}" ]] || warn "zone ${WG_ZONE} also allows: ${extra} (open to the whole internet; remove if not needed)"
 
-    for s in $TS_SERVICES; do firewall-cmd --permanent --zone="$TS_ZONE" --add-service="$s" >/dev/null 2>&1 || warn "could not add service ${s}"; done
+    for s in $TS_SERVICES; do
+      if ! firewall-cmd --permanent --zone="$TS_ZONE" --add-service="$s" >/dev/null 2>&1; then
+        if [[ "$s" == "iax2" ]] && firewall-cmd --permanent --zone="$TS_ZONE" --add-port=4569/udp >/dev/null 2>&1; then
+          ok "no iax2 service in firewalld; opened 4569/udp instead"
+        else
+          warn "could not add service ${s}"
+        fi
+      fi
+    done
     for p in $TS_PORTS;    do firewall-cmd --permanent --zone="$TS_ZONE" --add-port="$p"    >/dev/null 2>&1 || warn "could not add port ${p}"; done
-    cur=$(firewall-cmd --permanent --get-zone-of-interface=tailscale0 2>/dev/null || true)
-    [[ "$cur" == "$TS_ZONE" ]] || firewall-cmd --permanent --zone="$TS_ZONE" --change-interface=tailscale0 >/dev/null
+    cur=$(zone_of tailscale0)
+    if [[ "$cur" != "$TS_ZONE" ]]; then
+      # Remember where it was, so --undo can put it back exactly.
+      mkdir -p "$STATE_DIR"
+      [[ -f "${STATE_DIR}/tailscale0-zone" ]] || (umask 022; echo "${cur:-(default)}" > "${STATE_DIR}/tailscale0-zone")
+      firewall-cmd --permanent --zone="$TS_ZONE" --change-interface=tailscale0 >/dev/null
+    fi
 
     firewall-cmd --reload >/dev/null   # keeps open connections
     ok "firewall: ${WG_IF} in ${WG_ZONE}, tailscale0 in ${TS_ZONE}"
@@ -505,7 +558,7 @@ EOF
     for entry in "${CLOCK_RULES[@]}"; do
       prio="${entry%%|*}"; sel="${entry#*|}"
       # shellcheck disable=SC2086  # selector words must split
-      while ip rule del ${sel} 2>/dev/null; do :; done
+      while ip rule del ${sel} priority "${prio}" 2>/dev/null; do :; done
       # shellcheck disable=SC2086
       ip rule add ${sel} priority "${prio}" || warn "could not add rule ${sel}"
     done

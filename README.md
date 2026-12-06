@@ -2,7 +2,7 @@
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
 
-Version 1.1.0. Maintained by K4JLB.
+Version 1.2.0. Maintained by K4JLB.
 
 > **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
 > warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
@@ -71,8 +71,10 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 What it does, in order:
 
 1. Downloads the script into your home folder (it stays there for the check and undo).
-2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
-   `069049ab70b072f85d29f43ef172372f289b87976777cf52c9ddfdcd606e9bf0`
+2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
+   the line below. This catches a download that got cut off or damaged. It is not a
+   security seal: the fingerprint lives on this same page.
+   `57cbec53e243604b2c0ef60967fb9eb0af5ebe1d8c683da1e09921b434efc1b2`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 
@@ -108,13 +110,16 @@ sudo bash setup-44net-tailscale.sh
 
 - **Tailscale always wins:** Tailscale traffic never gets pulled into the 44Net tunnel
   (it uses its own routing table, 52), and Tailscale keeps working even if 44Net is down.
-- **Your public 44Net address is locked down:** only AllStar (UDP 4569) is open on it.
-  SSH, web pages and Cockpit are closed there.
+- **Your public 44Net address is locked down:** `wg0` goes in its own firewall zone with only
+  AllStar (UDP 4569) open. If `wg0` already has a zone of its own (for example `44NetConnect`),
+  the script keeps that zone and warns you if anything else is open on it.
 - **Over Tailscale you get only what you need:** SSH, Allmon/Supermon web pages, Cockpit,
   AllStar, and ports 5038 (NodeRemote / Node Control) and 8088.
 - **IPv6 is turned off** so a phone hotspot's IPv6 can't go around 44Net.
-- **DNS stays put:** `/etc/resolv.conf` is locked so Tailscale, Wi-Fi or a hotspot
-  can't overwrite it.
+- **DNS stays put:** if `/etc/resolv.conf` lists only public DNS servers (such as 1.1.1.1
+  and 8.8.8.8), it is locked so Tailscale, Wi-Fi or a hotspot can't overwrite it. If it lists
+  a home router (such as 192.168.1.1), it is **not** locked and the script tells you why: that
+  address does not exist on a phone hotspot.
 - **After a power cut** (car nodes), the clock and DNS can fix themselves even before
   44Net is back, so the tunnel reconnects in seconds instead of up to an hour. No clock
   battery needed. Tested on a real Raspberry Pi 5 cold boot with no clock battery. This
@@ -178,6 +183,9 @@ What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
 - **Don't use `ufw` on ASL3.** ASL3 already uses firewalld; two firewalls fight.
 - **Older hand-made fix:** if you earlier made `/usr/local/sbin/ts-route-fix.sh` by hand,
   it is no longer needed. Leaving it is harmless.
+- **Your own lines in `wg0.conf`:** the script replaces any `PostUp`/`PreDown` line that has its
+  routing rules in it. If you added your own commands to that same line, put them on a separate
+  `PostUp =` line instead, or they will be removed.
 - To change which ports are open over Tailscale, edit `TS_SERVICES` and `TS_PORTS`
   near the top of the script and run it again.
 

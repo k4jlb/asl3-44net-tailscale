@@ -3,6 +3,27 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-06 (version 1.2.0)
+Fixes from an outside code review.
+- **Tailscale's own routing rule is no longer deleted.** The 44Net start/stop lines removed
+  every "fwmark 0x80000 lookup main" rule, including Tailscale's own one at priority 5210.
+  Tailscale puts it back by itself within about a second, but it should never be touched.
+  Every delete now names its priority (4900, 5000, 5001 to 5003), so only this script's own
+  rules are removed.
+- **DNS is only locked when it is safe.** `/etc/resolv.conf` is locked only if every
+  nameserver is a public one (1.1.1.1, 8.8.8.8, 9.9.9.9 and the like). A home router address
+  (such as 192.168.1.1) is not locked in any more, because it does not exist on a phone
+  hotspot. The script says why and what to do.
+- Tailscale firewall zone: if firewalld has no `iax2` service, port 4569/udp is opened
+  instead (the 44Net zone already did this).
+- `--check` now matches each rule by its priority, so Tailscale's own 5210 rule can no
+  longer make a missing 4900 rule look OK.
+- `--undo` puts `tailscale0` back in the firewall zone it was in before (the script now
+  remembers it), instead of always `allstarlink`.
+- Docs: Tailscale install line uses `https://`; Fail2Ban check and `backend = systemd`
+  tip; clearer wording on what is open on 44Net, the fingerprint, and your own
+  `PostUp` lines in `wg0.conf`.
+
 ## 2026-12-06 (version 1.1.0)
 - No longer BETA. The settings the script makes were tested by hand on one real node (a
   Raspberry Pi 5 running ASL3, used as a car node on an iPhone hotspot), including a cold boot
