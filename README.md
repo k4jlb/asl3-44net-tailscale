@@ -1,5 +1,6 @@
-This was brought to us from BUBBA KD4HZN
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup
+
+**This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
 
 Version 1.1.0. Maintained by K4JLB.
 
@@ -12,6 +13,10 @@ Lets **44Net** (the WireGuard tunnel `wg0` that gives your node a public 44.x ad
 and **Tailscale** (your private remote access) run side by side on an ASL3 /
 Raspberry Pi node, including a car node on a phone hotspot. Without it, 44Net can
 grab Tailscale's traffic and you lose remote access after a reboot.
+
+In plain words: if you turned on 44Net Connect (ARDC's free WireGuard tunnel) on your
+AllStarLink node and then lost Tailscale, SSH, Cockpit or Node Control, especially after
+a reboot or on a phone hotspot, this is the fix.
 
 > [!CAUTION]
 > ## 🛑 STOP: 44Net AND Tailscale must ALREADY be working on your node
@@ -178,3 +183,8 @@ What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
 
 The script contains no passwords, keys, node numbers or addresses of anyone's node.
 You can read it in any text editor before running it.
+
+## More ham radio tools by K4JLB
+
+- [StumpyWare (Connect Lookup)](https://github.com/k4jlb/stumpyware): a live web page that shows who is connected to your AllStarLink node, now and in the last 24 hours.
+- [ASL3 Net Logger](https://github.com/k4jlb/asl3-net-logger): logs AllStar, EchoLink and RF check-ins while you run a net, then prints the roster.
