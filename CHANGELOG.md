@@ -3,6 +3,18 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-06 (version 1.2.1)
+Fixes to `--check` only. Setting up and undo are unchanged.
+- **AllStar registration check fixed.** It used `rpt show registrations`, which does not
+  exist on a normal ASL3 node ("No such command"). It now uses `iax2 show registry`, the
+  ASL3 command, and also reads `rpt show registrations` on nodes that have it. The line
+  says **OK** when the node is Registered and **WARN** if not (before, a failure was never
+  reported).
+- **New NOTE lines (information only).** If `tailscale0` is in a different firewall zone
+  than `tailnet` (for example you kept it in `allstarlink` on purpose), the check now says
+  NOTE instead of WARN: nothing to change. Same when `/etc/resolv.conf` is managed by
+  resolvconf or systemd-resolved: that is fine as long as the DNS line says OK.
+
 ## 2026-12-06 (version 1.2.0)
 Fixes from an outside code review.
 - **Tailscale's own routing rule is no longer deleted.** The 44Net start/stop lines removed

@@ -17,7 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.2.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="1.2.1"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -73,6 +73,7 @@ say()  { echo "$*"; }
 ok()   { echo "  OK    $*"; }
 warn() { echo "  WARN  $*"; }
 bad()  { echo "  FAIL  $*"; }
+note() { echo "  NOTE  $*"; }   # information only, nothing wrong
 die()  { echo "ERROR: $*" >&2; exit 1; }
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -122,7 +123,7 @@ build_hooks() {
 # ------------------------------------------------------------------------------
 do_check() {
   set +e   # read-only: keep going past any failed test
-  local ip hs now age entry sel prio line
+  local ip hs now age entry sel prio line ts_zone reg http_reg
   say "=== 1. 44Net tunnel (${WG_IF}) ==="
   if ip link show "$WG_IF" >/dev/null 2>&1; then
     ok "${WG_IF} is up: $(ip -4 -br addr show "$WG_IF" | awk '{print $3}')"
@@ -164,10 +165,13 @@ do_check() {
     else
       bad "${WG_IF} is NOT in zone ${WG_ZONE}: SSH/web may be open to the internet"
     fi
-    if [[ "$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null)" == "$TS_ZONE" ]]; then
+    ts_zone=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null)
+    if [[ "$ts_zone" == "$TS_ZONE" ]]; then
       ok "tailscale0 is in zone ${TS_ZONE} (open: $(firewall-cmd --zone="$TS_ZONE" --list-services) $(firewall-cmd --zone="$TS_ZONE" --list-ports))"
     else
-      warn "tailscale0 is not in zone ${TS_ZONE}"
+      # Only reachable from your own tailnet, so another zone is a choice, not a fault.
+      note "tailscale0 uses zone ${ts_zone:-default ($(firewall-cmd --get-default-zone 2>/dev/null))}, not ${TS_ZONE}."
+      note "That is fine if you chose it. Nothing to change."
     fi
   else
     warn "firewalld is not running"
@@ -182,7 +186,9 @@ do_check() {
 
   say "=== 6. DNS (${RESOLV}) ==="
   if [[ -L "$RESOLV" ]]; then
-    warn "${RESOLV} is a link to $(readlink "$RESOLV")"
+    # resolvconf or systemd-resolved manage it. Fine as long as lookups work (tested below).
+    note "${RESOLV} is managed by another service (link to $(readlink "$RESOLV"))."
+    note "That is fine when the DNS line below says OK. It is not locked, by design."
   else
     if grep -qE '^[[:space:]]*nameserver' "$RESOLV" 2>/dev/null; then
       grep -E '^[[:space:]]*nameserver' "$RESOLV" | sed 's/^/        /'
@@ -195,7 +201,23 @@ do_check() {
 
   say "=== 7. AllStar registration ==="
   if have asterisk; then
-    asterisk -rx "rpt show registrations" 2>/dev/null | sed 's/^/        /' || warn "could not ask Asterisk"
+    # ASL3 registers over IAX2 by default ("iax2 show registry").
+    # Nodes set up for HTTP registration show it in "rpt show registrations" instead,
+    # a command that only exists when that module is loaded.
+    reg=$(asterisk -rx "iax2 show registry" 2>/dev/null)
+    http_reg=$(asterisk -rx "rpt show registrations" 2>/dev/null)
+    [[ "$http_reg" == *"No such command"* ]] && http_reg=""
+    if [[ -z "$reg$http_reg" ]]; then
+      warn "could not ask Asterisk (is it running? try: sudo systemctl status asterisk)"
+    else
+      [[ -n "$reg" ]] && printf '%s\n' "$reg" | sed 's/^/        /'
+      [[ -n "$http_reg" ]] && printf '%s\n' "$http_reg" | sed 's/^/        /'
+      if printf '%s\n%s\n' "$reg" "$http_reg" | grep -qw "Registered"; then
+        ok "node is registered with AllStarLink"
+      else
+        warn "not registered yet (normal for a minute or two after boot; check again)"
+      fi
+    fi
   else
     warn "asterisk command not found"
   fi
