@@ -17,7 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.0.2"   # keep in step with the VERSION file
+SCRIPT_VERSION="1.0.3"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -165,7 +165,11 @@ do_check() {
   if [[ -L "$RESOLV" ]]; then
     warn "${RESOLV} is a link to $(readlink "$RESOLV")"
   else
-    grep -E '^[[:space:]]*nameserver' "$RESOLV" 2>/dev/null | sed 's/^/        /' || bad "no nameserver lines"
+    if grep -qE '^[[:space:]]*nameserver' "$RESOLV" 2>/dev/null; then
+      grep -E '^[[:space:]]*nameserver' "$RESOLV" | sed 's/^/        /'
+    else
+      bad "no nameserver lines"
+    fi
     if lsattr "$RESOLV" 2>/dev/null | awk '{print $1}' | grep -q i; then ok "locked (immutable)"; else warn "not locked"; fi
   fi
   if getent ahostsv4 register.allstarlink.org >/dev/null 2>&1; then ok "DNS lookups work"; else bad "DNS lookup failed"; fi
@@ -190,17 +194,25 @@ do_undo() {
   else
     warn "${ORIG_BACKUP} not found; ${WG_CONF} left as is"
   fi
+  # Only remove files this script wrote (they carry its name). A hand-made file
+  # with the same name is left alone.
   local f entry
-  for f in "$OVERRIDE_FILE" "$CLOCK_FILE"; do
-    if [[ -f "$f" ]]; then rm -f "$f"; ok "removed ${f}"; fi
+  for f in "$OVERRIDE_FILE" "$CLOCK_FILE" "$SYSCTL_FILE"; do
+    [[ -f "$f" ]] || continue
+    if grep -q 'setup-44net-tailscale' "$f"; then
+      rm -f "$f"; ok "removed ${f}"
+      if [[ "$f" == "$CLOCK_FILE" ]]; then
+        for entry in "${CLOCK_RULES[@]}"; do
+          # shellcheck disable=SC2086  # selector words must split
+          while ip rule del ${entry#*|} 2>/dev/null; do :; done
+        done
+      fi
+    else
+      say "  ${f} was not written by this script; left in place"
+    fi
   done
   rmdir "$OVERRIDE_DIR" 2>/dev/null || true
   systemctl daemon-reload
-  for entry in "${CLOCK_RULES[@]}"; do
-    # shellcheck disable=SC2086  # selector words must split
-    while ip rule del ${entry#*|} 2>/dev/null; do :; done
-  done
-  if [[ -f "$SYSCTL_FILE" ]]; then rm -f "$SYSCTL_FILE"; ok "removed ${SYSCTL_FILE}"; fi
   if [[ -f "${STATE_DIR}/locked-resolv" ]]; then
     chattr -i "$RESOLV" 2>/dev/null || true
     rm -f "${STATE_DIR}/locked-resolv"
@@ -315,7 +327,7 @@ EOF
   say "  - add routing rules to ${WG_CONF} (backup made first if it changes)"
   [[ -n "$ep_host" ]] && say "  - change Endpoint '${ep_host}' to its IP ${ep_ip}"
   (( lock_dns )) && grep -qE '^[[:space:]]*DNS[[:space:]]*=' "$WG_CONF" && say "  - turn off the 'DNS =' line in ${WG_CONF}"
-  say "  - set boot order for wg-quick@${WG_IF}"
+  say "  - set boot order for wg-quick@${WG_IF}, and add the power-cut clock fix"
   fw_active && say "  - firewall: ${WG_IF} -> zone ${WG_ZONE} (AllStar only), tailscale0 -> zone ${TS_ZONE} (${TS_SERVICES} ${TS_PORTS})"
   say "  - turn IPv6 off"
   (( lock_dns )) && say "  - lock ${RESOLV} so nothing overwrites it"
@@ -396,7 +408,7 @@ EOF
   # Clock fix: its own drop-in. "-" means a failed line never stops wg0.
   local ipbin prio sel clock entry
   ipbin=$(command -v ip)
-  clock="[Service]"$'\n'
+  clock="# Written by setup-44net-tailscale.sh: power-cut clock fix"$'\n'"[Service]"$'\n'
   for entry in "${CLOCK_RULES[@]}"; do
     prio="${entry%%|*}"; sel="${entry#*|}"
     clock+="ExecStartPost=-${ipbin} rule add ${sel} priority ${prio}"$'\n'

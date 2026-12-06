@@ -1,7 +1,7 @@
 This was brought to us from BUBBA KD4HZN
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup (BETA)
 
-Version 1.0.2. Maintained by K4JLB.
+Version 1.0.3. Maintained by K4JLB.
 
 > **⚠️ BETA NOTICE — USE AT YOUR OWN RISK**  
 > This script is in **BETA** for AllStarLink 3 (ASL3) nodes. It is provided as is, with no warranty.
@@ -66,7 +66,7 @@ What it does, in order:
 
 1. Downloads the script into your home folder (it stays there for the check and undo).
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
-   `e0ca18bf825aba5bed15afa582f340401fcd57c964d00973ef327f9ce8db9897`
+   `6f8577f1cc7de3115682b1596ac9e455789dbf4411b037c676b7742f7aaf99d0`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 

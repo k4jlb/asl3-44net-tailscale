@@ -3,6 +3,13 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-06 (version 1.0.3)
+- `--undo` now only removes files this script wrote. A hand-made file with the same name
+  (for example a `clock-fix.conf` or IPv6 setting made by hand before the script) is left in place.
+- The clock-fix file now has a "Written by" line, and the list shown before you answer y/N
+  mentions the clock fix.
+- `--check`: fixed the "no nameserver lines" message, which could never show.
+
 ## 2026-12-06 (version 1.0.2)
 - Clock fix for power cuts now lives in its own systemd drop-in,
   `/etc/systemd/system/wg-quick@wg0.service.d/clock-fix.conf`, instead of inside `wg0.conf`.
