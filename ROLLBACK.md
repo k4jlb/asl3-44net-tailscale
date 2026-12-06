@@ -12,12 +12,18 @@ sudo reboot
 
 It puts back the `wg0.conf` you had before the first run, removes the boot setting
 files (`mobile-resilience.conf` and the clock fix `clock-fix.conf`), the IPv6 setting file and
-the DNS lock, and moves Tailscale back to the `allstarlink` firewall zone. It only removes
+the DNS lock, and moves Tailscale back to the firewall zone it was in before (or to
+`allstarlink` if the script did not record one). It only removes
 files and locks the script itself made; anything you made by hand is left alone.
 
 It leaves these in place on purpose, because they protect the node:
 
-- `wg0` stays in the `44net` firewall zone (only AllStar open on your public 44Net address).
+- `wg0` stays in its own firewall zone (`44net`, or the one it already had). To see what is
+  open there (put your zone name in place of `44net` if it is different):
+
+  ```
+  sudo firewall-cmd --zone=44net --list-all
+  ```
 - IPv6 stays off on your saved Wi-Fi / Ethernet connections.
 - Tailscale keeps `--accept-dns=false`.
 
@@ -107,7 +113,10 @@ sudo nano /etc/resolv.conf
 sudo chattr +i /etc/resolv.conf
 ```
 
-The script only locks the file when it is a real file with real nameservers in it
-(for example `nameserver 1.1.1.1` and `nameserver 8.8.8.8`). If it is a link to
-`systemd-resolved`, or points at `127.0.0.53` or `100.100.100.100`, the script leaves
-it alone and tells you.
+The script only locks the file when it is a real file and every nameserver in it is a
+public DNS server (1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9, 149.112.112.112,
+208.67.222.222 or 208.67.220.220). If it is a link, or lists anything else (a home router
+such as 192.168.1.1, `127.0.0.53` or `100.100.100.100`), the script leaves it alone and
+tells you. A home router address does not exist on a phone hotspot, so locking it in would
+leave a car node with no DNS. To have it locked, put only public servers in the file
+(for example `nameserver 1.1.1.1` and `nameserver 8.8.8.8`) and run the script again.

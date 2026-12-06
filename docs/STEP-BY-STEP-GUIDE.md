@@ -42,7 +42,7 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 ## Step 3: Install & Log Into Tailscale
 1. Install Tailscale using the official installer (`https://tailscale.com`):
    ```bash
-   curl -fsSL tailscale.com/install.sh | sh
+   curl -fsSL https://tailscale.com/install.sh | sh
    ```
 2. Enable the Tailscale service:
    ```bash
@@ -76,13 +76,23 @@ sudo bash setup-44net-tailscale.sh --check
 ---
 
 ## Step 5: Firewall (done by the script) & Fail2Ban (optional)
-ASL3 uses **firewalld**. The script puts `wg0` in its own `44net` zone so **only AllStarLink (`4569/udp`)** is open on your public 44Net IP, and puts `tailscale0` in a `tailnet` zone with only SSH (`22`), web dashboards (`80`/`443`), Cockpit (`9090`), IAX2 (`4569`), AMI (`5038`) and `8088`.
+ASL3 uses **firewalld**. The script puts `wg0` in its own `44net` zone so **only AllStarLink (`4569/udp`)** is open on your public 44Net IP (if `wg0` already has a zone of its own, such as `44NetConnect`, the script keeps it and warns you about anything else open there), and puts `tailscale0` in a `tailnet` zone with only SSH (`22`), web dashboards (`80`/`443`), Cockpit (`9090`), IAX2 (`4569`), AMI (`5038`) and `8088`.
 
 **Do not install or enable `ufw` on ASL3.** Two firewalls at once fight each other and can lock you out.
 
 Optional, to slow down password guessing on SSH:
 ```bash
 sudo apt install -y fail2ban
+```
+Then check that the SSH jail is running:
+```bash
+sudo fail2ban-client status sshd
+```
+If it says the jail does not exist or Fail2Ban is not running, the node probably has no
+`/var/log/auth.log` (common on Debian 12 and newer). Tell Fail2Ban to read the system journal
+instead by adding `backend = systemd` under `[sshd]` in `/etc/fail2ban/jail.local`, then:
+```bash
+sudo systemctl restart fail2ban
 ```
 
 *(Bookmark your **Tailscale IP**, for example `https://100.x.x.x:9090`, for Cockpit, Allmon3 and Node Control.)*
