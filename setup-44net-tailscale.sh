@@ -17,7 +17,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.0.1"   # keep in step with the VERSION file
+SCRIPT_VERSION="1.0.2"   # keep in step with the VERSION file
 umask 077   # wg0.conf and its backups hold the private key
 
 WG_IF="wg0"
@@ -26,6 +26,7 @@ WG_CONF="${WG_DIR}/${WG_IF}.conf"
 ORIG_BACKUP="${WG_CONF}.before-setup"          # first-run copy, never overwritten
 OVERRIDE_DIR="/etc/systemd/system/wg-quick@${WG_IF}.service.d"
 OVERRIDE_FILE="${OVERRIDE_DIR}/mobile-resilience.conf"
+CLOCK_FILE="${OVERRIDE_DIR}/clock-fix.conf"       # power-cut clock/DNS fix
 SYSCTL_FILE="/etc/sysctl.d/90-asl3-disable-ipv6.conf"
 NM_DNS_FILE="/etc/NetworkManager/conf.d/90-asl3-dns-none.conf"
 RESOLV="/etc/resolv.conf"
@@ -43,17 +44,21 @@ TS_PORTS="5038/tcp 8088/tcp"           # Asterisk Manager (NodeRemote/Node Contr
 RULES_MARK="asl3-44net-tailscale-rules"
 NOTE_MARK="[asl3-44net-tailscale]"
 
-# Policy rules added when wg0 comes up (priority, selector).
+# Policy rules added by wg0.conf PostUp when wg0 comes up (priority, selector).
 #  5000  Tailscale addresses always use Tailscale's table 52, never the 44Net tunnel.
 #  4900  Tailscale's own encrypted packets (fwmark 0x80000) go straight out Wi-Fi,
 #        so Tailscale keeps working even when 44Net is down.
-#  5001-5003  Time (NTP) and DNS go straight out Wi-Fi. A Pi has no clock battery;
-#        after a power cut its clock starts behind, the 44Net server rejects the
-#        WireGuard handshake until the clock is right, and the clock can't be set
-#        through a tunnel that is down. These rules break that loop.
 RULES=(
   "4900|fwmark 0x80000/0xff0000 lookup main"
   "5000|to 100.64.0.0/10 lookup 52"
+)
+# Clock fix rules, added by their own systemd drop-in (clock-fix.conf), not wg0.conf.
+#  5001-5003  Time (NTP) and DNS go straight out Wi-Fi. A Pi with no clock battery
+#        starts behind after a power cut, the 44Net server rejects the WireGuard
+#        handshake until the clock is right, and the clock can't be set through a
+#        tunnel that is down. These rules break that loop. Tested on a real Pi 5
+#        cold boot (no RTC battery).
+CLOCK_RULES=(
   "5001|ipproto udp dport 123 lookup main"
   "5002|ipproto udp dport 53 lookup main"
   "5003|ipproto tcp dport 53 lookup main"
@@ -119,7 +124,7 @@ do_check() {
   if [[ "$ip" == 44.* ]]; then ok "internet sees this node as ${ip}"; else warn "internet sees this node as '${ip:-no answer}' (expected a 44.x address)"; fi
 
   say "=== 2. Routing rules ==="
-  for entry in "${RULES[@]}"; do
+  for entry in "${RULES[@]}" "${CLOCK_RULES[@]}"; do
     sel="${entry#*|}"
     if ip rule show | grep -qF "$sel"; then ok "$(ip rule show | grep -F "$sel" | head -1)"; else bad "missing rule: ${sel}"; fi
   done
@@ -185,12 +190,16 @@ do_undo() {
   else
     warn "${ORIG_BACKUP} not found; ${WG_CONF} left as is"
   fi
-  if [[ -f "$OVERRIDE_FILE" ]]; then
-    rm -f "$OVERRIDE_FILE"
-    rmdir "$OVERRIDE_DIR" 2>/dev/null || true
-    systemctl daemon-reload
-    ok "removed ${OVERRIDE_FILE}"
-  fi
+  local f entry
+  for f in "$OVERRIDE_FILE" "$CLOCK_FILE"; do
+    if [[ -f "$f" ]]; then rm -f "$f"; ok "removed ${f}"; fi
+  done
+  rmdir "$OVERRIDE_DIR" 2>/dev/null || true
+  systemctl daemon-reload
+  for entry in "${CLOCK_RULES[@]}"; do
+    # shellcheck disable=SC2086  # selector words must split
+    while ip rule del ${entry#*|} 2>/dev/null; do :; done
+  done
   if [[ -f "$SYSCTL_FILE" ]]; then rm -f "$SYSCTL_FILE"; ok "removed ${SYSCTL_FILE}"; fi
   if [[ -f "${STATE_DIR}/locked-resolv" ]]; then
     chattr -i "$RESOLV" 2>/dev/null || true
@@ -384,6 +393,20 @@ After=network-online.target
 Environment=WG_ENDPOINT_RESOLUTION_RETRIES=infinity
 EOF
   )
+  # Clock fix: its own drop-in. "-" means a failed line never stops wg0.
+  local ipbin prio sel clock entry
+  ipbin=$(command -v ip)
+  clock="[Service]"$'\n'
+  for entry in "${CLOCK_RULES[@]}"; do
+    prio="${entry%%|*}"; sel="${entry#*|}"
+    clock+="ExecStartPost=-${ipbin} rule add ${sel} priority ${prio}"$'\n'
+  done
+  for entry in "${CLOCK_RULES[@]}"; do
+    clock+="ExecStopPost=-${ipbin} rule del priority ${entry%%|*}"$'\n'
+  done
+  (umask 022; printf '%s' "$clock" > "$CLOCK_FILE")
+  ok "clock fix for power cuts (${CLOCK_FILE})"
+
   systemctl daemon-reload
   systemctl enable "wg-quick@${WG_IF}" >/dev/null 2>&1 || true
   systemctl enable tailscaled >/dev/null 2>&1 || true
@@ -467,6 +490,13 @@ EOF
   # 9. Apply routing rules now if wg0 is already up (no restart needed)
   if ip link show "$WG_IF" >/dev/null 2>&1; then
     bash -c "$POSTUP_CMDS"
+    for entry in "${CLOCK_RULES[@]}"; do
+      prio="${entry%%|*}"; sel="${entry#*|}"
+      # shellcheck disable=SC2086  # selector words must split
+      while ip rule del ${sel} 2>/dev/null; do :; done
+      # shellcheck disable=SC2086
+      ip rule add ${sel} priority "${prio}" || warn "could not add rule ${sel}"
+    done
     ok "routing rules active now"
   fi
 

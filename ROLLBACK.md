@@ -11,7 +11,7 @@ sudo reboot
 ```
 
 It puts back the `wg0.conf` you had before the first run, removes the boot setting
-file (`mobile-resilience.conf`), the IPv6 setting file and the DNS lock (only if the
+files (`mobile-resilience.conf` and the clock fix `clock-fix.conf`), the IPv6 setting file and the DNS lock (only if the
 script added it), and moves Tailscale back to the `allstarlink` firewall zone.
 
 It leaves these in place on purpose, because they protect the node:
@@ -30,6 +30,10 @@ sudo cp -a /etc/wireguard/wg0.conf.before-setup /etc/wireguard/wg0.conf
 
 ```
 sudo rm -f /etc/systemd/system/wg-quick@wg0.service.d/mobile-resilience.conf
+```
+
+```
+sudo rm -f /etc/systemd/system/wg-quick@wg0.service.d/clock-fix.conf
 ```
 
 ```
