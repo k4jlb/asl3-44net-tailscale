@@ -38,7 +38,7 @@ What it does, in order:
 
 1. Downloads the script into your home folder (it stays there for the check and undo).
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly:
-   `4736b572bb865dcf7d6254f9c150a686367f0fb765e00b06fb69cc6944adf076`
+   `b4302fe6abd919f879f595c24d55b8b0f2762ed60aec3819161f41371dbd676f`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 

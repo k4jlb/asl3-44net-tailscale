@@ -33,7 +33,8 @@ STATE_DIR="/var/lib/asl3-44net-tailscale"   # remembers what this script did, fo
 TS_DROPIN_DIR="/etc/systemd/system/tailscaled.service.d"
 
 # firewalld zones
-WG_ZONE="44net"              # wg0: public 44Net address, AllStar (IAX2 UDP 4569) only
+WG_ZONE="44net"              # wg0: public 44Net address, AllStar (IAX2 UDP 4569) only.
+                             # If wg0 already has its own zone (e.g. 44NetConnect), that one is kept.
 TS_ZONE="tailnet"            # tailscale0: only the management services below
 OLD_TS_ZONE="allstarlink"    # ASL3 default zone (used by --undo)
 TS_SERVICES="ssh http https cockpit iax2"   # SSH, Allmon/Supermon web pages, Cockpit, AllStar links over Tailscale
@@ -67,6 +68,19 @@ die()  { echo "ERROR: $*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 fw_active() { have firewall-cmd && systemctl is-active --quiet firewalld; }
 nm_active() { have nmcli && systemctl is-active --quiet NetworkManager; }
+
+# If wg0 already sits in a zone of its own (not the default zone or a broad one),
+# keep using that zone instead of making a second one.
+pick_wg_zone() {
+  local cur def
+  fw_active || return 0
+  cur=$(firewall-cmd --permanent --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
+  def=$(firewall-cmd --get-default-zone 2>/dev/null || true)
+  case "$cur" in
+    ""|"$def"|allstarlink|public|trusted|home|internal|work|external|dmz) ;;
+    *) WG_ZONE="$cur" ;;
+  esac
+}
 
 # Build the PostUp / PreDown command strings. wg-quick runs hooks with "set -e",
 # so every command must succeed or wg0 is torn down: hence "|| true" and loops.
@@ -118,6 +132,7 @@ do_check() {
   fi
 
   say "=== 4. Firewall zones ==="
+  pick_wg_zone
   if fw_active; then
     firewall-cmd --get-active-zones | sed 's/^/        /'
     if [[ "$(firewall-cmd --get-zone-of-interface="$WG_IF" 2>/dev/null)" == "$WG_ZONE" ]]; then
@@ -163,6 +178,7 @@ do_check() {
 # ------------------------------------------------------------------------------
 do_undo() {
   say "=== Undo ==="
+  pick_wg_zone
   if [[ -f "$ORIG_BACKUP" ]]; then
     cp -a "$ORIG_BACKUP" "$WG_CONF"
     ok "restored ${WG_CONF} from ${ORIG_BACKUP}"
@@ -258,6 +274,7 @@ EOF
 
   # 3. Decide whether /etc/resolv.conf can be locked
   local lock_dns=0
+  pick_wg_zone
   if [[ -L "$RESOLV" ]]; then
     warn "${RESOLV} is a link ($(readlink "$RESOLV")), managed by another service. Not locking it."
   elif ! grep -qE '^[[:space:]]*nameserver[[:space:]]+[0-9]' "$RESOLV" 2>/dev/null; then
