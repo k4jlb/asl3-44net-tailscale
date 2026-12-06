@@ -19,9 +19,7 @@ grab Tailscale's traffic and you lose remote access after a reboot.
 >
 > New to either one? Do **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first.
 
-## Before you install
-
-**Do it in this order:**
+### Install in this order
 
 1. **44Net first.** Get the tunnel working on its own.
 2. **Tailscale second.** Install it and log in.
@@ -31,6 +29,8 @@ Why this order: turning 44Net on sends all the node's internet traffic into the 
 If you are logged in over Tailscale at that moment, your session can drop until this script
 is run. So set up 44Net while you are at the node or on your home network (not over
 Tailscale), then add Tailscale, then run the script.
+
+## Before you install
 
 Check both are working. Paste each box on your node.
 
