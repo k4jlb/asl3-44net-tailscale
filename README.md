@@ -2,7 +2,7 @@
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
 
-Version 1.2.0. Maintained by K4JLB.
+Version 1.2.1. Maintained by K4JLB.
 
 > **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
 > warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
@@ -74,7 +74,7 @@ What it does, in order:
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
    the line below. This catches a download that got cut off or damaged. It is not a
    security seal: the fingerprint lives on this same page.
-   `57cbec53e243604b2c0ef60967fb9eb0af5ebe1d8c683da1e09921b434efc1b2`
+   `71138e5f2d1f262bf933244fbbde7bbc6fc2a0b6a111e5f1ccee523144964dc7`
 3. Shows the list of what it will change and asks **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
 
@@ -90,7 +90,7 @@ Log back in (over Tailscale is fine) and check everything:
 sudo bash setup-44net-tailscale.sh --check
 ```
 
-Every line should say **OK**.
+Every line should say **OK**. A **NOTE** line is only information: nothing to fix.
 
 Prefer git? Run these one at a time:
 
