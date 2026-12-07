@@ -1,7 +1,13 @@
 # Firewall for your 44Net address (optional examples)
 
 **The setup script does not do any of this.** It never sets up or changes a firewall.
-These are examples you can follow yourself, if you want to. Read each step before you paste it.
+
+**Easier way:** there is a separate, optional firewall script that does this for you, asks
+before each change, backs up first and has a remove: see
+[Step 4 (optional) in the README](../README.md#step-4-optional-firewall-for-your-44net-address).
+
+The examples below are for doing it yourself by hand, if you prefer. Read each step before
+you paste it.
 
 Why bother: your 44Net address is **public**. Anyone on the internet can reach it, so only
 AllStar (and EchoLink, if you use it) should be open there.

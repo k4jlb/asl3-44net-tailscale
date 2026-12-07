@@ -37,3 +37,15 @@ Do these every time `setup-44net-tailscale.sh` changes.
 7. LAST: change `VERSION` to the new number (digits and dots only, one line, for example `1.0.1`).
 
 Never put a node number, call sign, key, password or address of your own in any of these files.
+
+## The optional firewall script (`firewall-44net.sh`)
+
+It is separate from the main script and has its own version (`SCRIPT_VERSION` near its top)
+and its own fingerprint line in README.md (Step 4). The `VERSION` file is for the main
+script only. When `firewall-44net.sh` changes: update its fingerprint in README.md, add a
+CHANGELOG entry, and run the tests on a throw-away Linux box (never on a node). They need
+root, socat, and for those parts ufw and firewalld:
+
+```
+sudo bash tests/test-firewall-44net.sh
+```

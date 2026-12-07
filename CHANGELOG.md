@@ -3,6 +3,18 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-07 (new optional firewall script, firewall-44net.sh 1.0.0)
+The main script `setup-44net-tailscale.sh` is **unchanged** (still 2.0.0, same fingerprint).
+- **New, separate and optional:** `firewall-44net.sh`. Closes the public 44Net address except
+  AllStar (and EchoLink or VOTER if you use them). Works with firewalld, ufw, nftables or
+  iptables; you type which one you use. Only the 44Net tunnel is touched: SSH, Tailscale,
+  Wi-Fi, hotspot and home network stay as they are.
+- Safety: dry run, asks before each change, backs up first, only adds, never turns a firewall
+  on, stops if you are connected over the 44Net address, `--undo` takes back only what it added.
+- README laid out in install order, with each step marked required or optional; the firewall
+  script is step 4 (optional, last). Remove and backup for both scripts listed on the page and
+  in ROLLBACK.md.
+
 ## 2026-12-07 (version 2.0.0)
 - **Works with both kinds of 44Net tunnel, and finds yours by itself.** The older hand-made
   tunnel (`wg0`, or another name such as `44net`, in `/etc/wireguard/`) and the tunnel made

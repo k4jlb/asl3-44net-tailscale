@@ -20,7 +20,9 @@ grab Tailscale's traffic and you lose remote access after a reboot.
 - made by the **AllStarLink web page** (its 44Net Connect page), named `wg44net`
 
 **It does not set up or change your firewall.** It only makes 44Net and Tailscale get along.
-Your firewall stays the way you have it. See [Firewall: please read](#firewall-please-read).
+Your firewall stays the way you have it. If you want help with the firewall, there is a
+**separate, optional** firewall script on this page: see
+[Step 4 (optional): firewall for your 44Net address](#step-4-optional-firewall-for-your-44net-address).
 
 In plain words: if you turned on 44Net Connect (ARDC's free WireGuard tunnel) on your
 AllStarLink node and then lost Tailscale, SSH, Cockpit or Node Control, especially after
@@ -35,16 +37,24 @@ a reboot or on a phone hotspot, this is the fix.
 
 ### Install in this order
 
-1. **44Net first.** Get the tunnel working on its own.
-2. **Tailscale second.** Install it and log in.
-3. **This script last.** It fixes how the two share the node's routing.
+| Step | What | Needed? |
+|---|---|---|
+| 1 | **44Net.** Get the tunnel working on its own. | Required |
+| 2 | **Tailscale.** Install it and log in. | Required |
+| 3 | **This script** (`setup-44net-tailscale.sh`). Fixes how the two share the node's routing. | Required |
+| 4 | **Firewall script** (`firewall-44net.sh`). Closes your public 44Net address except AllStar. | **Optional**, your choice |
 
 Why this order: turning 44Net on sends all the node's internet traffic into the tunnel.
 If you are logged in over Tailscale at that moment, your session can drop until this script
 is run. So set up 44Net while you are at the node or on your home network (not over
 Tailscale), then add Tailscale, then run the script.
 
-## Before you install
+The firewall script goes **last** (step 4), after 44Net, Tailscale and step 3 all work and
+you have rebooted and checked. It needs the 44Net tunnel to already exist, and doing it last
+means that if anything stops working, you know which step did it. Do it the same day: your
+44Net address is public from the moment 44Net is on.
+
+## Steps 1 and 2 (required): check 44Net and Tailscale work
 
 Check both are working. Paste each box on your node.
 
@@ -70,7 +80,7 @@ If Tailscale is installed but not logged in, log in with:
 sudo tailscale up --accept-dns=false
 ```
 
-## Quick install (one line)
+## Step 3 (required): run this script (one line)
 
 Log in to your node with SSH, then paste this single line and press Enter:
 
@@ -103,7 +113,7 @@ sudo bash setup-44net-tailscale.sh --check
 
 Every line should say **OK**. A **NOTE** line is only information: nothing to fix.
 A **WARN** in section 4 (Firewall) means your 44Net address needs a firewall: see
-[Firewall: please read](#firewall-please-read). The script itself never changes it.
+[Step 4 (optional)](#step-4-optional-firewall-for-your-44net-address). This script itself never changes it.
 
 Prefer git? Run these one at a time:
 
@@ -158,22 +168,89 @@ Moved from a hand-made `wg0` to the web page's 44Net Connect? Just run the scrip
 (the Quick install line). It finds `wg44net` and sets that up. The old `wg0` settings it
 made are harmless and are removed by `--undo`.
 
-## Firewall: please read
+## Step 4 (optional): firewall for your 44Net address
 
-**This script does not set up or change any firewall.** The 44Net and Tailscale fix works
-with any firewall, or none.
+**You do not have to do this.** It is a **separate script**, `firewall-44net.sh`. It does not
+change the main script, and the main script does not need it. Skip this whole step if you
+already have a firewall you are happy with, or if you would rather do it yourself
+([docs/FIREWALL.md](docs/FIREWALL.md) has examples to follow by hand).
 
-But your **44Net address is public**: anyone on the internet can reach it. So your node
-**should have a firewall**, set up by you:
+**Why you might want it:** your 44Net address is **public**. Anyone on the internet can reach
+it. Only AllStar (and EchoLink or VOTER, if you use them) should be open there.
 
-- On the 44Net address, keep open **only AllStar (UDP 4569)**, plus EchoLink (UDP 5198-5199)
-  if you use it. Close everything else there: SSH, web pages, Cockpit, Node Control (5038).
-- Over Tailscale (only your own devices) SSH, web pages, Cockpit and Node Control can stay open.
-- If your node has the AllStarLink web page, its **44Net Connect** page sets up the firewall
-  zone for its tunnel for you.
+**What it does, in plain words:**
 
-Optional examples you can follow yourself: **[docs/FIREWALL.md](docs/FIREWALL.md)**.
-`--check` (section 4) shows what is open on your 44Net address.
+- It only looks at traffic coming **in over the 44Net tunnel** (`wg0`, `44net`, `wg44net`;
+  it finds yours by itself).
+- There it lets in **AllStar** (UDP 4569), plus **EchoLink** (UDP 5198-5199) and **VOTER**
+  only if you say you use them. Everything else coming in over 44Net is blocked: SSH, web
+  pages, Cockpit, Node Control (5038).
+- **Not touched:** SSH, web pages, Cockpit and Node Control over **Tailscale**, your **home
+  network**, **Wi-Fi** and the **phone hotspot**. They keep working exactly as now.
+- Replies to your node's own traffic still come back in, so outgoing AllStar connections,
+  registration and updates keep working.
+
+**How it keeps you safe** (people run this on car and portable nodes far from home):
+
+- You **type which firewall you use**: firewalld (normal on ASL3), ufw, nftables or
+  iptables. Not sure? Choose **5** and it only tells you what it found, changing nothing.
+- If what you typed is not what is really running, it **stops**. It **never turns on** a
+  firewall that is off.
+- If you are connected to the node **over the 44Net address itself**, it **stops**, so you
+  can't cut yourself off. (Connect over Tailscale or your home network instead.)
+- It **shows each change first** and asks **y/N** for each one. Just pressing Enter skips it.
+- It **backs up** your firewall settings before the first change, to
+  `/var/backups/asl3-44net-firewall/`.
+- It **only adds**. It never wipes or replaces your own rules.
+- **Remove** takes back exactly what it added (box below).
+
+**1.** Download it and see what it **would** do. This changes nothing:
+
+```
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/firewall-44net.sh && sha256sum firewall-44net.sh && sudo bash firewall-44net.sh --dry-run
+```
+
+The fingerprint it prints should be exactly:
+`2d7f39d5feecaa77f321e68cd9d8155123238fdd8c1e23f159fe65e3218b3d27`
+If it does not match, stop here.
+
+**2.** If you like what it showed, run it for real. Answer **y** to each change you want:
+
+```
+sudo bash firewall-44net.sh
+```
+
+**3.** Check that AllStar still works. Good: it says **Registered**:
+
+```
+sudo asterisk -rx "iax2 show registry"
+```
+
+**4.** See what is open on your 44Net address (looks only):
+
+```
+sudo bash firewall-44net.sh --check
+```
+
+### Remove the firewall script's changes
+
+**DO NOT RUN NOW.** Only if you want to take back what the firewall script added. It shows
+the list first and asks:
+
+```
+sudo bash firewall-44net.sh --undo
+```
+
+Your backup from before stays in `/var/backups/asl3-44net-firewall/`. More detail in
+[ROLLBACK.md](ROLLBACK.md#firewall-script-firewall-44netsh).
+
+**Using the AllStarLink web page's 44Net Connect (`wg44net`) with firewalld?** The web page
+manages that tunnel's firewall zone (`44NetConnect`). Set the zone up on the web page first.
+After that the firewall script only checks that zone: it adds AllStar if it is missing and
+offers to close anything extra.
+
+**Good to know:** don't add a second firewall to a node that already has one (for example
+`ufw` on ASL3, which already uses firewalld). Two firewalls fight each other.
 
 ## Check, undo, update
 
@@ -183,7 +260,8 @@ Optional examples you can follow yourself: **[docs/FIREWALL.md](docs/FIREWALL.md
 sudo bash setup-44net-tailscale.sh --check
 ```
 
-**Undo it all**, then reboot:
+**Undo it all** (removes what the main script did; the firewall script has its own remove,
+in step 4). **DO NOT RUN NOW** unless you want to undo:
 
 ```
 sudo bash setup-44net-tailscale.sh --undo
@@ -207,6 +285,11 @@ If the script is no longer in your home folder, download it again first:
 cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
 ```
 
+**Backups:** the main script backs up your tunnel's file before it changes it (for example
+`/etc/wireguard/wg0.conf.before-setup`, kept forever, plus a dated copy each time). The web
+page's tunnel settings are never changed, so nothing to back up there. The firewall script
+keeps its own backup in `/var/backups/asl3-44net-firewall/`.
+
 Undoing by hand, the backup files, and DNS: **[ROLLBACK.md](ROLLBACK.md)**.
 What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
 
@@ -226,7 +309,7 @@ What changed in each version: **[CHANGELOG.md](CHANGELOG.md)**.
   ```
   sudo shutdown -h now
   ```
-- **Don't use `ufw` on ASL3.** ASL3 already uses firewalld; two firewalls fight.
+- **Don't add `ufw` to ASL3.** ASL3 already uses firewalld; two firewalls fight.
 - **Older hand-made fix:** if you earlier made `/usr/local/sbin/ts-route-fix.sh` by hand,
   it is no longer needed. Leaving it is harmless.
 - **Your own lines in a hand-made tunnel's file (`wg0.conf`):** the script replaces any `PostUp`/`PreDown` line that has its
