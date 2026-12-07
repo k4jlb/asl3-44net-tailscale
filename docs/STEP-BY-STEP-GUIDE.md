@@ -19,6 +19,15 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 ---
 
 ## Step 2: Install & Configure 44Net (WireGuard)
+
+There are two ways. Use **one**, not both. The script works with either.
+
+### Option A: the AllStarLink web page (easiest, on the ASL3 appliance)
+Open your node's AllStarLink web page, go to **44Net Connect**, set up its firewall zone,
+paste the WireGuard settings from the 44Net portal, and start the tunnel. It is named
+`wg44net`. Then go to Step 3.
+
+### Option B: by hand
 1. Install WireGuard:
    ```bash
    sudo apt install -y wireguard-tools
@@ -58,13 +67,13 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 ---
 
 ## Step 4: Run the 44Net + Tailscale Coexistence Script
-Now that both 44Net (`wg0`) and Tailscale (`tailscale0`) are installed, run the coexistence script so they do not conflict over routing tables or drop on cellular/Wi-Fi hotspots:
+Now that both 44Net (`wg0`, `wg44net` or another name) and Tailscale (`tailscale0`) are installed, run the coexistence script so they do not conflict over routing tables or drop on cellular/Wi-Fi hotspots:
 
 ```bash
 cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
 ```
 
-It prints the script's fingerprint (compare it with the one in the README), shows what it will change, and asks before doing anything. It does not restart WireGuard or Tailscale. Reboot when convenient:
+It prints the script's fingerprint (compare it with the one in the README), tells you which 44Net tunnel it found, shows what it will change, and asks before doing anything. It does not restart WireGuard or Tailscale. Reboot when convenient:
 ```bash
 sudo reboot
 ```
@@ -75,8 +84,12 @@ sudo bash setup-44net-tailscale.sh --check
 
 ---
 
-## Step 5: Firewall (done by the script) & Fail2Ban (optional)
-ASL3 uses **firewalld**. The script puts `wg0` in its own `44net` zone so **only AllStarLink (`4569/udp`)** is open on your public 44Net IP (if `wg0` already has a zone of its own, such as `44NetConnect`, the script keeps it and warns you about anything else open there), and puts `tailscale0` in a `tailnet` zone with only SSH (`22`), web dashboards (`80`/`443`), Cockpit (`9090`), IAX2 (`4569`), AMI (`5038`) and `8088`.
+## Step 5: Firewall (your job, not the script's) & Fail2Ban (optional)
+The script does **not** set up or change any firewall. But your 44Net address is public, so
+your node should have one. On the 44Net address keep open only AllStar (`4569/udp`), plus
+EchoLink if you use it. Plain-words examples you can follow yourself:
+[FIREWALL.md](FIREWALL.md). If you used the web page (Option A), its 44Net Connect page
+already sets up the firewall zone for the tunnel.
 
 **Do not install or enable `ufw` on ASL3.** Two firewalls at once fight each other and can lock you out.
 

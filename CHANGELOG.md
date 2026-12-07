@@ -3,6 +3,24 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-07 (version 2.0.0)
+- **Works with both kinds of 44Net tunnel, and finds yours by itself.** The older hand-made
+  tunnel (`wg0`, or another name such as `44net`, in `/etc/wireguard/`) and the tunnel made
+  by the AllStarLink web page's 44Net Connect page (`wg44net`, run by NetworkManager). Names
+  checked against the web page's own source code (AllStarLink `asl-web-ui` 1.2).
+- **Web page tunnel:** its settings are not touched. A small helper file
+  (`/etc/NetworkManager/dispatcher.d/90-asl3-44net-tailscale`) adds the same routing rules
+  and clock fix each time the tunnel comes up and removes them when it goes down.
+- **More than one tunnel:** the script uses the one that is running. If it cannot tell, it
+  stops and changes nothing. New option `--interface NAME` to pick it yourself.
+- **The firewall is no longer changed.** Before, the script could move `tailscale0` and the
+  tunnel into firewall zones. Now it leaves every firewall alone (firewalld, ufw or any
+  other), says plainly that the public 44Net address should have a firewall, and `--check`
+  shows what is open there. Optional examples: `docs/FIREWALL.md`. `--undo` still puts back
+  what older versions did to `tailscale0`.
+- `--undo` finds everything it set up by itself, whatever the tunnel is called.
+- A hand-made `wg0` node gets exactly the same files and rules as with 1.2.1.
+
 ## 2026-12-06 (version 1.2.1)
 Fixes to `--check` only. Setting up and undo are unchanged.
 - **AllStar registration check fixed.** It used `rpt show registrations`, which does not
