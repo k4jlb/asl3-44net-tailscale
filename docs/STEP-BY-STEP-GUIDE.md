@@ -84,14 +84,24 @@ sudo bash setup-44net-tailscale.sh --check
 
 ---
 
-## Step 5: Firewall (your job, not the script's) & Fail2Ban (optional)
-The script does **not** set up or change any firewall. But your 44Net address is public, so
-your node should have one. On the 44Net address keep open only AllStar (`4569/udp`), plus
-EchoLink if you use it. Plain-words examples you can follow yourself:
-[FIREWALL.md](FIREWALL.md). If you used the web page (Option A), its 44Net Connect page
-already sets up the firewall zone for the tunnel.
+## Step 5 (optional): Firewall for your 44Net address
+Do this **after** Step 4 works and you have rebooted and checked. The coexistence script
+does **not** set up or change any firewall. But your 44Net address is public, so your node
+should have one. On the 44Net address keep open only AllStar (`4569/udp`), plus EchoLink
+if you use it.
+
+You have a choice:
+
+- **Let a script do it:** the separate, optional `firewall-44net.sh`. You type which firewall
+  you use, it shows each change and asks first, backs up, and has a remove. Steps:
+  [README, Step 4 (optional)](../README.md#step-4-optional-firewall-for-your-44net-address).
+- **Do it yourself by hand:** [FIREWALL.md](FIREWALL.md).
+- **Skip it** if your firewall is already set up. If you used the web page (Option A), its
+  44Net Connect page already sets up the firewall zone for the tunnel.
 
 **Do not install or enable `ufw` on ASL3.** Two firewalls at once fight each other and can lock you out.
+
+## Step 6 (optional): Fail2Ban
 
 Optional, to slow down password guessing on SSH:
 ```bash

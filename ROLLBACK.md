@@ -140,3 +140,39 @@ such as 192.168.1.1, `127.0.0.53` or `100.100.100.100`), the script leaves it al
 tells you. A home router address does not exist on a phone hotspot, so locking it in would
 leave a car node with no DNS. To have it locked, put only public servers in the file
 (for example `nameserver 1.1.1.1` and `nameserver 8.8.8.8`) and run the script again.
+
+## Firewall script (`firewall-44net.sh`)
+
+The optional firewall script is separate from the main script and has its own backup and
+remove. The main script's `--undo` does **not** touch it, and this does not touch the main
+script's changes.
+
+**DO NOT RUN NOW.** Only if you want to take back what the firewall script added. It shows
+the list of what it will undo and asks first:
+
+```
+sudo bash firewall-44net.sh --undo
+```
+
+It takes back only what the firewall script itself added (each change is written down in
+`/var/lib/asl3-44net-firewall/undo-commands` as it is made). Your own rules are not touched.
+
+**Backup:** before its first change it saves your firewall settings to a dated folder in
+`/var/backups/asl3-44net-firewall/`. Root only, so `sudo` is needed to list it:
+
+```
+sudo ls -l /var/backups/asl3-44net-firewall/
+```
+
+What is in it, depending on your firewall: `etc-firewalld.tgz` (a copy of `/etc/firewalld`),
+`etc-ufw.tgz` (a copy of `/etc/ufw`), `nft-ruleset.txt` and `iptables-save.txt` (the rules
+that were loaded at that moment).
+
+What the firewall script can add, so you know what to look for:
+
+- **firewalld:** a zone `44NetConnect` with the tunnel in it, and AllStar (plus EchoLink or
+  VOTER if you chose them) let in there. Anything extra it closed on that zone is put back.
+- **ufw:** rules marked `asl3-44net-firewall` for the tunnel.
+- **nftables / iptables:** its own table `asl3_44net_fw` or chain `ASL3_44NET`, the helper
+  `/usr/local/sbin/asl3-44net-firewall-rules` and the boot service
+  `asl3-44net-firewall.service`.
