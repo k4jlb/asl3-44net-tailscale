@@ -27,9 +27,11 @@
 # Each line starts with:
 #   OK       good
 #   NOTE     information only, nothing to fix
-#   PROBLEM  something to look at; the FIX line under it says what to do, and a
-#            "Cut and paste this" line gives the command to copy. This check only PRINTS those
-#            commands; it never runs them.
+#   PROBLEM  something to look at; the FIX line under it says what to do.
+#            Only for simple things (start AllStar, start the tunnel, log in to
+#            Tailscale, restart) it also shows a command to cut and paste; those
+#            change no files. Firewall and setup problems are reported only, with
+#            the README step that fixes them. This check never runs any fix itself.
 # On a terminal: OK is green, NOTE yellow, PROBLEM red. Set NO_COLOR=1 for none.
 # ==============================================================================
 
@@ -56,7 +58,7 @@ ok()   { echo "  ${C_OK}OK       $*${C_END}"; N_OK=$((N_OK+1)); LAST=""; }
 note() { echo "  ${C_NOTE}NOTE${C_END}     $*"; N_NOTE=$((N_NOTE+1)); LAST=""; }
 prob() { echo "  ${C_PROB}PROBLEM  $*${C_END}"; N_PROB=$((N_PROB+1)); LAST="prob"; }
 more() {                                         # a second line for the one above
-  if [[ "$LAST" == prob ]]; then echo "  ${C_PROB}  FIX:${C_END}  $*"; else echo "           $*"; fi
+  if [[ "$LAST" == prob ]]; then echo "  ${C_PROB}  FIX:${C_END}  $*"; LAST=""; else echo "           $*"; fi
 }
 # A command that fixes the PROBLEM above. Only PRINTED for you to copy; this check never runs it.
 # Usage: run_ "command"  or  look_ "command" (a command that only shows something).
@@ -64,36 +66,19 @@ run_()  { echo "  ${C_PROB}  Cut and paste this to correct the issue in terminal
 look_() { echo "  ${C_PROB}  Cut and paste this to see more (changes nothing):${C_END}"; echo "    ${C_RUN}$*${C_END}"; }
 safe_() { echo "  ${C_OK}  Safe:${C_END} $*"; }
 undo_() { echo "  ${C_NOTE}  To go back to where you were (only if needed):${C_END}"; echo "    ${C_RUN}$*${C_END}"; }
-# Fixes that change files are always shown as: backup first, the fix, then how to go back.
-BACKUP_FILE="/root/node-backup-$(date +%Y%m%d-%H%M%S).tgz"
-BACKUP_LINE="sudo tar -czpf ${BACKUP_FILE} --ignore-failed-read /etc/wireguard /etc/NetworkManager /etc/firewalld /etc/ufw /etc/nftables.conf /etc/iptables /etc/sysctl.d /etc/systemd/system /etc/resolv.conf && echo Backup saved: ${BACKUP_FILE}"
-backup_() {
-  echo "  ${C_PROB}  First, cut and paste this to make a backup of your settings (changes nothing):${C_END}"
-  echo "    ${C_RUN}${BACKUP_LINE}${C_END}"
-}
-restore_() {  # $1 = the script's own undo command
-  undo_ "$1"
-  echo "  ${C_NOTE}  Still not right? Put back the backup from above, then restart:${C_END}"
-  echo "    ${C_RUN}sudo tar -xzpf ${BACKUP_FILE} -C /${C_END}"
-  echo "    ${C_RUN}sudo reboot${C_END}"
-}
+# Bigger fixes are never printed as commands: the check only says what is wrong and
+# which README step fixes it, so a working node is never changed by a pasted line.
 fix_setup() {
-  backup_
-  run_ "$SETUP_LINE"
-  safe_ "it shows its list of changes and asks before doing anything. It also keeps its own backup copy."
-  restore_ "sudo bash setup-44net-tailscale.sh --undo"
+  more "Run the setup script, README step 3 on the GitHub page:"
+  echo "           https://github.com/k4jlb/asl3-44net-tailscale"
+  echo "           It shows what it will change and asks first, keeps a backup, and has --undo."
 }
 fix_firewall() {
-  echo "  ${C_PROB}  First, cut and paste this to see what it would change (changes nothing):${C_END}"
-  echo "    ${C_RUN}${FW_LINE}${C_END}"
-  backup_
-  run_ "sudo bash firewall-44net.sh"
-  safe_ "it asks y/N before each change, only adds, and keeps its own backup in /var/backups/asl3-44net-firewall/."
-  restore_ "sudo bash firewall-44net.sh --undo"
+  more "Your choice how to fix it. The optional firewall helper, README step 4 on the GitHub page:"
+  echo "           https://github.com/k4jlb/asl3-44net-tailscale"
+  echo "           It first shows what it would change without changing anything, makes a backup,"
+  echo "           asks before each change, and has a remove option. Or close them yourself."
 }
-REPO_RAW="https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main"
-SETUP_LINE="cd ~ && curl -fLO ${REPO_RAW}/setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh"
-FW_LINE="cd ~ && curl -fLO ${REPO_RAW}/firewall-44net.sh && sudo bash firewall-44net.sh --dry-run"
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ------------------------------------------------------------------------------
@@ -340,8 +325,7 @@ check_together() {
     if grep "^${prio}:" <<<"$rules" | grep -qF "$sel"; then :; else cmiss=1; fi
   done
   if (( miss )); then
-    prob "the rules that keep Tailscale out of the 44Net tunnel are missing (4900, 5000)"
-    more "Tailscale may stop working after a reboot. Run the setup script (README step 3):"
+    prob "the rules that keep Tailscale out of the 44Net tunnel are missing (4900, 5000). Tailscale may stop working after a reboot."
     fix_setup
   else
     ok "Tailscale is kept out of the 44Net tunnel (rules 4900 and 5000)"
@@ -356,7 +340,6 @@ check_together() {
       ok "rules helper for the web page tunnel is installed"
     else
       prob "rules helper for the web page tunnel is missing; the rules will not come back after a reboot"
-      more "Run the setup script again (README step 3):"
       fix_setup
     fi
   fi
@@ -401,7 +384,7 @@ public_listeners() {
 
 check_firewall() {
   head_ "5. Firewall and open doors on your public 44Net address (looked at only)"
-  local zone open_list item extra=() target others listeners line
+  local zone open_list item extra=() target listeners line
   if have firewall-cmd && systemctl is-active --quiet firewalld 2>/dev/null; then
     ok "firewall is running (firewalld)"
     if (( HAS_44 )) && [[ -n "$WG_IF" ]] && if_up "$WG_IF"; then
@@ -412,24 +395,15 @@ check_firewall() {
       for item in $open_list; do is_allstar_ok "$item" || extra+=("$item"); done
       if [[ "$target" == "ACCEPT" ]]; then
         prob "your 44Net address (zone ${zone}) lets EVERYTHING in from the whole internet (zone set to accept all)"
-        more "Anyone on the internet can reach every program on your node. Close it with the firewall helper:"
+        more "Anyone on the internet can reach every program on your node."
         fix_firewall
       elif (( ${#extra[@]} == 0 )); then
         ok "your 44Net address only lets in AllStar (and EchoLink/VOTER if set): zone ${zone}"
       else
         prob "your 44Net address (zone ${zone}) is open to the WHOLE INTERNET for:"
         for item in "${extra[@]}"; do echo "           - ${item}: $(what_is "$item")"; done
-        more "Anyone on the internet can reach these. Keep only AllStar there; use Tailscale for the rest."
-        # Close them one by one only when the 44Net tunnel is alone in its zone, so
-        # nothing changes for Wi-Fi, home network or Tailscale.
-        others=$(firewall-cmd --zone="$zone" --list-interfaces 2>/dev/null | tr ' ' '\n' | grep -vx "$WG_IF" | tr '\n' ' ')
-        others+=$(firewall-cmd --zone="$zone" --list-sources 2>/dev/null)
-        if [[ -z "${others// /}" ]]; then
-          fix_zone "$zone" "${extra[@]}"
-        else
-          more "Zone ${zone} is also used by: ${others}. To close these on 44Net only, use the firewall helper:"
-          fix_firewall
-        fi
+        more "Anyone on the internet can reach these. Only AllStar needs to be open there; use Tailscale for the rest."
+        fix_firewall
       fi
     fi
     if (( HAS_TS )); then
@@ -443,7 +417,7 @@ check_firewall() {
     if (( HAS_44 )) && [[ -n "$WG_IF" ]]; then
       if ufw status verbose 2>/dev/null | grep -qiE '^Default:.*allow \(incoming\)'; then
         prob "ufw lets EVERYTHING in by default (Default: allow incoming), also on your public 44Net address"
-        more "Anyone on the internet can reach every program on your node. Close it with the firewall helper:"
+        more "Anyone on the internet can reach every program on your node."
         fix_firewall
       else
         # Allow rules that are not limited to another interface also apply to the 44Net tunnel.
@@ -457,7 +431,7 @@ check_firewall() {
         else
           prob "ufw lets these in from the WHOLE INTERNET on your 44Net address too:"
           for item in "${extra[@]}"; do echo "           - ${item}: $(what_is "${item}")"; done
-          more "Keep only AllStar there; use Tailscale for the rest. The firewall helper blocks the rest on 44Net only:"
+          more "Anyone on the internet can reach these. Only AllStar needs to be open there; use Tailscale for the rest."
           fix_firewall
         fi
       fi
@@ -474,7 +448,7 @@ check_firewall() {
     FW_STATE="none"
     if (( HAS_44 )); then
       prob "NO FIREWALL found, and your 44Net address is public: anyone on the internet can reach your node"
-      more "Set one up. The optional firewall helper (README step 4) does it safely:"
+      more "Anyone on the internet can reach every program on your node that listens (list below)."
       fix_firewall
     else
       note "no firewall running. Fine for a node at home behind a router; a node with its own public address should have one."
@@ -489,33 +463,13 @@ check_firewall() {
     none)
       prob "these programs answer anyone on the internet through your 44Net address (no firewall):"
       while read -r line; do echo "           - ${line%% *} (${line#* }): $(what_is "${line%% *}")"; done <<<"$listeners"
-      more "The firewall fix above blocks them on 44Net and keeps them working over Tailscale." ;;
+      more "A firewall on 44Net blocks them there and keeps them working over Tailscale (see above)." ;;
     *)
       note "programs listening for connections (your firewall decides who reaches them; see above):"
       while read -r line; do echo "           - ${line%% *} (${line#* }): $(what_is "${line%% *}")"; done <<<"$listeners" ;;
   esac
 }
 
-# Close extra services/ports on a zone that holds only the 44Net tunnel: backup, fix, undo.
-fix_zone() {
-  local zone="$1"; shift
-  local item flag add=() del=()
-  for item in "$@"; do
-    if [[ "$item" == */* ]]; then flag="port"; else flag="service"; fi
-    del+=("sudo firewall-cmd --permanent --zone=${zone} --remove-${flag}=${item}")
-    add+=("sudo firewall-cmd --permanent --zone=${zone} --add-${flag}=${item}")
-  done
-  backup_
-  echo "  ${C_PROB}  Cut and paste these to correct the issue in terminal (one line at a time):${C_END}"
-  for item in "${del[@]}"; do echo "    ${C_RUN}${item}${C_END}"; done
-  echo "    ${C_RUN}sudo firewall-cmd --reload${C_END}"
-  safe_ "only closes these on the 44Net tunnel (zone ${zone} has nothing else in it). SSH, web pages and Node Control over Tailscale keep working."
-  echo "           Log in over Tailscale or your home network to do this, not through the 44Net address."
-  [[ "$zone" == "44NetConnect" ]] && echo "           Using the AllStarLink web page's 44Net Connect? You can also untick these there."
-  echo "  ${C_NOTE}  To go back to where you were (only if needed), one line at a time:${C_END}"
-  for item in "${add[@]}"; do echo "    ${C_RUN}${item}${C_END}"; done
-  echo "    ${C_RUN}sudo firewall-cmd --reload${C_END}"
-}
 
 check_ipv6() {
   head_ "6. IPv6"
@@ -526,7 +480,6 @@ check_ipv6() {
   elif (( HAS_44 )); then
     prob "IPv6 is on. With 44Net, IPv6 traffic can go around the tunnel (common on phone hotspots):"
     while read -r line; do echo "           $line"; done <<<"$v6"
-    more "The setup script turns it off (README step 3):"
     fix_setup
   else
     note "IPv6 is on. Fine without 44Net."
@@ -554,7 +507,7 @@ summary() {
   if (( N_PROB == 0 )); then
     echo "  ${C_OK}Your node looks healthy.${C_END}"
   else
-    echo "  ${C_PROB}Something needs a look: read the red PROBLEM lines. Under each: what to do, and a command to cut and paste.${C_END}"
+    echo "  ${C_PROB}Something needs a look: read the red PROBLEM lines and the FIX line under each.${C_END}"
     echo "  Just rebooted? Wait at least 3 minutes after start-up and run this check again first."
   fi
   echo "  This check changed nothing on your node."

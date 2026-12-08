@@ -278,28 +278,25 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`fe6853ddd6731bfb1854f95ade6375e9af8acf11fde50fd9484ba396020a1634`
+`3b262191bd412a9d33345e50a18fbcc3e286578d803cce64235fc5cfa53d47f4`
 
 **What the lines mean** (in color on your screen):
 
 - 🟢 **OK** (green): good.
 - 🟡 **NOTE** (yellow): information only. Nothing to fix.
 - 🔴 **PROBLEM** (red): something to look at. Right under it, a **FIX** line says in plain
-  words what to do, then **"Cut and paste this to correct the issue in terminal:"** with
-  the exact command on its own line. Copy that line and paste it in your terminal.
+  words what is wrong and what to do.
 
-The check **never runs those commands itself**. It only shows them, so nothing changes
-unless you paste one.
+**It will not mess up a working node.** The check never fixes anything by itself.
 
-**Nothing gets lost.** Every fix that changes a setting is shown in three parts:
-
-1. **A backup first:** one line that saves your settings to a dated file in `/root/`
-   (for example `/root/node-backup-20261208-1200.tgz`). It changes nothing.
-2. **The fix.**
-3. **"To go back to where you were":** the undo line, and how to put the backup back.
-
-Fixes that only start something (AllStar, Tailscale, the tunnel) or restart the node change
-no files; the check says so next to them.
+- For simple things only (AllStar stopped, the 44Net tunnel stopped, Tailscale stopped or
+  logged out), it also shows **"Cut and paste this to correct the issue in terminal:"** and
+  one command. Those only start something or log in; they change no files.
+- **Firewall and setup problems are reported only.** It tells you what is open or missing
+  and who could reach it, and points you to the step on this page that fixes it
+  (step 3, the setup script, or step 4, the optional firewall helper). Both of those show
+  what they will change first, make a backup, and can be undone. Whether to fix it is
+  your choice.
 
 At the end it adds them up. **"Your node looks healthy."** means all is well.
 If you see a PROBLEM right after a reboot, wait a couple of minutes and run it again.

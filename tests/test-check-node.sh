@@ -161,7 +161,7 @@ expect "44Net only: no PROBLEM, rules not asked for" "+0 PROBLEM" "+Tailscale is
 # 6. Both, but routing rules missing, IPv6 on, extra services open on 44Net
 reset_env; good_all; export F_RULES=0 F_CLOCK=0 F_V6=1 F_ZONE_SVC="iax2 cockpit http"
 run_check "$(mkwg wg0)"
-expect "problems found and explained" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+First, cut and paste this to make a backup" "+--remove-service=cockpit$" "+--add-service=http$" "+firewall-cmd --reload$" "+3 PROBLEM" "+Wait at least 3 minutes" "+^    cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh$" "+setup-44net-tailscale.sh --undo$" "+tar -xzpf /root/node-backup-"
+expect "problems found and explained (report only, no setup/firewall commands)" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+README step 4" "+Run the setup script, README step 3" "+3 PROBLEM" "+Wait at least 3 minutes" "-firewall-cmd --" "-Cut and paste" "-curl -fLO" "-tar -c"
 [[ $RC == 1 ]] && pass "problem exit code 1" || fail "problem exit code $RC"
 
 # 7. Tunnel down, old handshake, not registered, Tailscale logged out, DNS broken
@@ -188,14 +188,14 @@ expect "--interface unknown name" "+no 44Net tunnel named 'nope'"
 
 # 10. No firewall with 44Net is a PROBLEM
 reset_env; good_all; export F_ACTIVE="asterisk tailscaled"; run_check "$(mkwg wg0)"
-expect "no firewall with 44Net" "+PROBLEM  NO FIREWALL found" "+firewall-44net.sh --dry-run$" "+firewall-44net.sh --undo$"
+expect "no firewall with 44Net" "+PROBLEM  NO FIREWALL found" "+README step 4" "-firewall-44net.sh --"
 export F_SS="tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 127.0.0.1:5038 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\nudp UNCONN 0 0 0.0.0.0:4569 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\ntcp LISTEN 0 128 [::]:9090 [::]:* users:((\"systemd\",pid=1,fd=3))\ntcp LISTEN 0 128 100.64.0.9:80 0.0.0.0:* users:((\"apache2\",pid=3,fd=3))\n"
 run_check "$(mkwg wg0)"
 expect "no firewall: listening programs listed" "+answer anyone on the internet" "+- 22/tcp \\(sshd\\): SSH" "+- 9090/tcp \\(systemd\\): Cockpit" "-5038/tcp \\(" "-4569" "-80/tcp \\(apache2"
 
-# 10b. firewalld zone that also holds Wi-Fi: no one-by-one commands, firewall helper instead
+# 10b. firewalld zone that also holds Wi-Fi: reported, no commands
 reset_env; good_all; export F_ZONE_SVC="iax2 ssh" F_ZONE_IFS="wg0 wlan0"; run_check "$(mkwg wg0)"
-expect "shared zone -> helper, not zone edits" "+- ssh: SSH" "+also used by: wlan0" "+firewall-44net.sh --dry-run$" "--remove-service"
+expect "shared zone: report only" "+- ssh: SSH" "+README step 4" "--remove-service"
 # 10c. zone target ACCEPT
 reset_env; good_all; export F_TARGET=ACCEPT; run_check "$(mkwg wg0)"
 expect "zone accepts everything" "+lets EVERYTHING in"
