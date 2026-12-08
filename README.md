@@ -280,6 +280,11 @@ When everything is OK, the very last line is green and says
 **AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems.**
 If anything is wrong, the last line is red and says how many problems it found.
 
+**Newer version?** If GitHub has a newer Check Node, or a newer setup script than the one
+on your node, a red **NEWER VERSION** line shows at the top (and a reminder at the bottom).
+It is not a problem with your node. It only reads two small version numbers from GitHub,
+sends nothing about your node, and says nothing if GitHub cannot be reached.
+
 The check never changes anything by itself. For a few simple things (AllStar, the 44Net
 tunnel or Tailscale stopped, or Tailscale logged out) it shows one command to cut and paste
 that only starts it again. Firewall and setup problems are only reported, with the step on
@@ -303,7 +308,7 @@ What it checks:
 7. **Name lookups (DNS)** work.
 
 To check the download was not damaged, this should print exactly
-`aa0be14abdde1591d4daa36073102b78e530f33ca318f3d47f05ad6b23b530cd`:
+`723ca1d16d944d69f11e378fecc40381f96b6025b2c454be357c7551c67afb8c`:
 
 ```
 sha256sum check-node.sh

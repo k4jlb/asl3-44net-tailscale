@@ -60,3 +60,8 @@ tests on any Linux box (they fake a node; nothing real is touched):
 ```
 sudo bash tests/test-check-node.sh
 ```
+
+Nodes see a red **NEWER VERSION** line in Check Node when the number on GitHub is higher:
+the `VERSION` file (compared with the setup script on the node) and `SCRIPT_VERSION` in
+`check-node.sh` (keep that line within the first lines of the file; the check reads only
+the first 4 KB). So bump the number whenever a script changes, and change `VERSION` last.
