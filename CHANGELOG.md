@@ -15,6 +15,12 @@ and so is `firewall-44net.sh`.
   plain words, then "Cut and paste this to correct the issue in terminal:" and the command on
   its own line. The check only shows these commands; it never runs them. No color when saved
   to a file or with NO_COLOR=1.
+- Every fix that changes a setting comes with a backup line first (dated copy of your
+  settings in /root/), then the fix, then how to go back (undo, and how to put the backup back).
+- Firewall section names every door open on the public 44Net address (SSH, Cockpit, Node
+  Control 5038, web pages, mDNS, ...) and what it is, for firewalld and ufw; catches a zone
+  or ufw that lets everything in; lists programs listening for outside connections; says
+  plainly when there is no firewall.
 - Works on nodes with 44Net + Tailscale, Tailscale only, or 44Net only: what you do not use
   is skipped, not counted as a problem. Finds the tunnel by itself (`wg0`, `44net`,
   `wg44net`); `--interface NAME` to pick it.

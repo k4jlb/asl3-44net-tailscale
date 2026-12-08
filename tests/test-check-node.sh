@@ -63,6 +63,9 @@ case "$*" in
   --get-zone-of-interface=tailscale0) echo "no zone"; exit 2 ;;
   --get-zone-of-interface=*) echo 44NetConnect ;;
   --get-default-zone) echo allstarlink ;;
+  *--get-target) echo "${F_TARGET:-default}" ;;
+  *--list-interfaces) echo "${F_ZONE_IFS:-wg0}" ;;
+  *--list-sources) echo "" ;;
   *--list-services) echo "${F_ZONE_SVC:-}" ;;
   *--list-ports) echo "" ;;
 esac
@@ -85,7 +88,20 @@ cat >"$STUBS/getent" <<'S'
 [[ "${F_DNS:-1}" == 1 ]] && echo "1.2.3.4 STREAM register.allstarlink.org"
 [[ "${F_DNS:-1}" == 1 ]]
 S
-printf '#!/bin/bash\nexit 1\n' >"$STUBS/ufw"; cp "$STUBS/ufw" "$STUBS/nft"; cp "$STUBS/ufw" "$STUBS/iptables"
+printf '#!/bin/bash\nexit 1\n' >"$STUBS/nft"; cp "$STUBS/nft" "$STUBS/iptables"
+cat >"$STUBS/ufw" <<'S'
+#!/bin/bash
+[[ -n "${F_UFW:-}" ]] || exit 1
+echo "Status: active"
+[[ "$*" == *verbose* ]] && echo "Default: ${F_UFW_DEFAULT:-deny} (incoming), allow (outgoing), disabled (routed)"
+echo; echo "To                         Action      From"; echo "--                         ------      ----"
+printf '%b\n' "$F_UFW"
+S
+# F_SS: lines in "ss -H -tuln -p" form
+cat >"$STUBS/ss" <<'S'
+#!/bin/bash
+printf '%b' "${F_SS:-}"
+S
 chmod +x "$STUBS"/*
 
 # Build a PATH with the stand-ins first, minus any we "uninstall" (F_NOCMD).
@@ -111,7 +127,7 @@ expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   if (( ok )); then pass "$name"; else fail "$name"; echo "$OUT" | sed 's/^/      | /'; fi
 }
 mkwg() { local d="$T/wg.$RANDOM"; mkdir -p "$d"; for n in "$@"; do printf '[Interface]\nAddress = 44.1.2.3/32\nPrivateKey = x\n' >"$d/$n.conf"; done; echo "$d"; }
-reset_env() { unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
+reset_env() { unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
 good_all() {
   export F_UP="wg0 tailscale0" F_ADDR44="wg0 44.1.2.3/32" F_RULES=1 F_CLOCK=1 F_HS=30 \
     F_ACTIVE="asterisk tailscaled firewalld" F_REG=1 F_TSLOGIN=1 F_PUBIP=44.1.2.3 F_ZONE_SVC="iax2 echolink rtcm"
@@ -145,13 +161,13 @@ expect "44Net only: no PROBLEM, rules not asked for" "+0 PROBLEM" "+Tailscale is
 # 6. Both, but routing rules missing, IPv6 on, extra services open on 44Net
 reset_env; good_all; export F_RULES=0 F_CLOCK=0 F_V6=1 F_ZONE_SVC="iax2 cockpit http"
 run_check "$(mkwg wg0)"
-expect "problems found and explained" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the whole internet for: cockpit http" "+3 PROBLEM" "+Wait at least 3 minutes" "+^    cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh$" "+firewall-44net.sh --dry-run$"
+expect "problems found and explained" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+First, cut and paste this to make a backup" "+--remove-service=cockpit$" "+--add-service=http$" "+firewall-cmd --reload$" "+3 PROBLEM" "+Wait at least 3 minutes" "+^    cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh$" "+setup-44net-tailscale.sh --undo$" "+tar -xzpf /root/node-backup-"
 [[ $RC == 1 ]] && pass "problem exit code 1" || fail "problem exit code $RC"
 
 # 7. Tunnel down, old handshake, not registered, Tailscale logged out, DNS broken
 reset_env; good_all; export F_UP="tailscale0" F_REG=0 F_TSLOGIN=0 F_DNS=0
 run_check "$(mkwg wg0)"
-expect "tunnel down etc." "+PROBLEM  wg0 is not running" "+wg-quick@wg0" "+not registered" "+not logged in" "+^    sudo tailscale up --accept-dns=false$" "+^    sudo systemctl start wg-quick@wg0$" "+Cut and paste this to see more:" "+name lookups do not work"
+expect "tunnel down etc." "+PROBLEM  wg0 is not running" "+wg-quick@wg0" "+not registered" "+not logged in" "+^    sudo tailscale up --accept-dns=false$" "+^    sudo systemctl start wg-quick@wg0$" "+Cut and paste this to see more" "+name lookups do not work"
 reset_env; good_all; export F_HS=900; run_check "$(mkwg wg0)"
 expect "stale handshake" "+no recent contact.*900 seconds"
 reset_env; good_all; export F_HS=0; run_check "$(mkwg wg0)"
@@ -172,7 +188,25 @@ expect "--interface unknown name" "+no 44Net tunnel named 'nope'"
 
 # 10. No firewall with 44Net is a PROBLEM
 reset_env; good_all; export F_ACTIVE="asterisk tailscaled"; run_check "$(mkwg wg0)"
-expect "no firewall with 44Net" "+PROBLEM  no firewall found"
+expect "no firewall with 44Net" "+PROBLEM  NO FIREWALL found" "+firewall-44net.sh --dry-run$" "+firewall-44net.sh --undo$"
+export F_SS="tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 127.0.0.1:5038 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\nudp UNCONN 0 0 0.0.0.0:4569 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\ntcp LISTEN 0 128 [::]:9090 [::]:* users:((\"systemd\",pid=1,fd=3))\ntcp LISTEN 0 128 100.64.0.9:80 0.0.0.0:* users:((\"apache2\",pid=3,fd=3))\n"
+run_check "$(mkwg wg0)"
+expect "no firewall: listening programs listed" "+answer anyone on the internet" "+- 22/tcp \\(sshd\\): SSH" "+- 9090/tcp \\(systemd\\): Cockpit" "-5038/tcp \\(" "-4569" "-80/tcp \\(apache2"
+
+# 10b. firewalld zone that also holds Wi-Fi: no one-by-one commands, firewall helper instead
+reset_env; good_all; export F_ZONE_SVC="iax2 ssh" F_ZONE_IFS="wg0 wlan0"; run_check "$(mkwg wg0)"
+expect "shared zone -> helper, not zone edits" "+- ssh: SSH" "+also used by: wlan0" "+firewall-44net.sh --dry-run$" "--remove-service"
+# 10c. zone target ACCEPT
+reset_env; good_all; export F_TARGET=ACCEPT; run_check "$(mkwg wg0)"
+expect "zone accepts everything" "+lets EVERYTHING in"
+# 10d. ufw
+reset_env; good_all; export F_ACTIVE="asterisk tailscaled" F_UFW="4569/udp                   ALLOW       Anywhere\n22/tcp                     ALLOW       Anywhere\n80/tcp on tailscale0        ALLOW       Anywhere\n22/tcp (v6)                ALLOW       Anywhere (v6)"
+run_check "$(mkwg wg0)"
+expect "ufw extras found" "+ufw lets these in" "+- 22/tcp: SSH" "-- 80/tcp" "-- 4569"
+export F_UFW="4569/udp                   ALLOW       Anywhere"; run_check "$(mkwg wg0)"
+expect "ufw clean" "+ufw: nothing extra" "+0 PROBLEM"
+export F_UFW_DEFAULT=allow; run_check "$(mkwg wg0)"
+expect "ufw default allow" "+lets EVERYTHING in by default"
 
 # 11. Asterisk not running
 reset_env; good_all; export F_ACTIVE="tailscaled firewalld"; run_check "$(mkwg wg0)"
@@ -183,7 +217,7 @@ run_check "$T/empty" --version; expect "--version" "+^1\.0\.0$"
 run_check "$T/empty" --bogus;   expect "unknown option" "+Unknown option"
 
 # 13. Read-only: the script has no command that writes or changes anything
-if grep -nE '(^|[;&|[:space:]])(rm|mv|cp|tee|chattr|sed -i|ip (rule|route|link) (add|del|set)|firewall-cmd --(add|remove|set|reload|permanent)|nmcli (con|connection) (mod|up|down|add|delete)|systemctl (start|stop|restart|enable|disable)|tailscale (up|down|set|logout)|wg set|ufw (allow|deny|enable)|nft (add|delete|flush)|iptables -[ADIF])' "$SCRIPT" | grep -v '^\s*[0-9]*:\s*#' | grep -vE '(more|run_|look_) "' ; then
+if sed 's/"[^"]*"//g' "$SCRIPT" | grep -nE '(^|[;&|[:space:]])(rm|mv|cp|tee|chattr|sed -i|ip (rule|route|link) (add|del|set)|firewall-cmd --(add|remove|set|reload|permanent)|nmcli (con|connection) (mod|up|down|add|delete)|systemctl (start|stop|restart|enable|disable)|tailscale (up|down|set|logout)|wg set|ufw (allow|deny|enable)|nft (add|delete|flush)|iptables -[ADIF])' | grep -v '^\s*[0-9]*:\s*#' | grep -vE '(more|run_|look_) "' ; then
   fail "read-only: found a command that changes something (above)"
 else
   pass "read-only: no changing commands in the script"

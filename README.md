@@ -278,7 +278,7 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`5a462422b3a4304ba576a6636ab302f08d3e6362664ce422ce584584027eda8b`
+`fe6853ddd6731bfb1854f95ade6375e9af8acf11fde50fd9484ba396020a1634`
 
 **What the lines mean** (in color on your screen):
 
@@ -289,7 +289,17 @@ The fingerprint it prints should be exactly:
   the exact command on its own line. Copy that line and paste it in your terminal.
 
 The check **never runs those commands itself**. It only shows them, so nothing changes
-unless you paste one. Most of them ask before they change anything.
+unless you paste one.
+
+**Nothing gets lost.** Every fix that changes a setting is shown in three parts:
+
+1. **A backup first:** one line that saves your settings to a dated file in `/root/`
+   (for example `/root/node-backup-20261208-1200.tgz`). It changes nothing.
+2. **The fix.**
+3. **"To go back to where you were":** the undo line, and how to put the backup back.
+
+Fixes that only start something (AllStar, Tailscale, the tunnel) or restart the node change
+no files; the check says so next to them.
 
 At the end it adds them up. **"Your node looks healthy."** means all is well.
 If you see a PROBLEM right after a reboot, wait a couple of minutes and run it again.
@@ -301,7 +311,11 @@ If you see a PROBLEM right after a reboot, wait a couple of minutes and run it a
 3. **Tailscale** is up and logged in (if you have Tailscale).
 4. **44Net and Tailscale together:** Tailscale is kept out of the 44Net tunnel, and the
    power-cut clock fix is in place (only on nodes with both).
-5. **Firewall:** your public 44Net address only lets in AllStar (and EchoLink or VOTER).
+5. **Firewall and open doors:** your public 44Net address only lets in AllStar (and
+   EchoLink or VOTER). Anything else open there, such as SSH, Cockpit, Node Control (5038)
+   or web pages, shows in **red** with what it is, because **anyone on the internet** could
+   reach it. Also lists the programs on your node that listen for outside connections, and
+   says plainly if no firewall is running. Works with firewalld and ufw.
 6. **IPv6** is off (only matters with 44Net).
 7. **Name lookups (DNS)** work.
 
