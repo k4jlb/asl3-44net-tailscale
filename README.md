@@ -43,6 +43,7 @@ a reboot or on a phone hotspot, this is the fix.
 | 2 | **Tailscale.** Install it and log in. | Required |
 | 3 | **This script** (`setup-44net-tailscale.sh`). Fixes how the two share the node's routing. | Required |
 | 4 | **Firewall script** (`firewall-44net.sh`). Closes your public 44Net address except AllStar. | **Optional**, your choice |
+| 5 | **Check Node** (`check-node.sh`). Looks only: tells you if your node is healthy. Run it anytime. | **Optional**, recommended |
 
 Why this order: turning 44Net on sends all the node's internet traffic into the tunnel.
 If you are logged in over Tailscale at that moment, your session can drop until this script
@@ -252,12 +253,71 @@ offers to close anything extra.
 **Good to know:** don't add a second firewall to a node that already has one (for example
 `ufw` on ASL3, which already uses firewalld). Two firewalls fight each other.
 
+# ✅ **CHECK** Node for 44Net-Tailscale
+
+**Optional. Looks only, changes nothing.** Run it anytime you want to know if your node is
+working the way it should: after setting up, after an update, after a trip in the car, or
+just because. Anyone can use it, even if you did not use the other scripts on this page.
+
+It checks **AllStar**, **44Net** and **Tailscale**, and how they get along. It works on a
+node with all three, with **Tailscale only** (no 44Net), or with **44Net only** (no
+Tailscale). Anything you do not use is skipped, not counted as a problem. It finds your
+44Net tunnel by itself (`wg0`, `44net` or the web page's `wg44net`).
+
+> [!IMPORTANT]
+> **Wait at least 3 minutes** after the node starts up (after a reboot, a power-up, or
+> running the setup script) **before you run the check.** The 44Net tunnel and AllStar
+> registration need that long to settle. Run it too soon and you may see PROBLEM lines that
+> go away on their own. If the node started less than 3 minutes ago, the check tells you
+> how many more seconds to wait.
+
+**Run the check** (one line: downloads it and runs it):
+
+```
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/check-node.sh && sha256sum check-node.sh && sudo bash check-node.sh
+```
+
+The fingerprint it prints should be exactly:
+`85274b8f244799a529556db4980a8cf9d6132fa92bb01520af9649bade118256`
+
+**What the lines mean:**
+
+- **OK**: good.
+- **NOTE**: information only. Nothing to fix.
+- **PROBLEM**: something to look at. The next line says what to do.
+
+At the end it adds them up. **"Your node looks healthy."** means all is well.
+If you see a PROBLEM right after a reboot, wait a couple of minutes and run it again.
+
+**What it checks, in plain words:**
+
+1. **AllStar** is running and your node is registered.
+2. **44Net** tunnel is up and talking to the 44Net server (if you have 44Net).
+3. **Tailscale** is up and logged in (if you have Tailscale).
+4. **44Net and Tailscale together:** Tailscale is kept out of the 44Net tunnel, and the
+   power-cut clock fix is in place (only on nodes with both).
+5. **Firewall:** your public 44Net address only lets in AllStar (and EchoLink or VOTER).
+6. **IPv6** is off (only matters with 44Net).
+7. **Name lookups (DNS)** work.
+
+Already downloaded it once? Run it again any time with just:
+
+```
+sudo bash check-node.sh
+```
+
 ## Check, undo, update
 
-**Check everything** (changes nothing):
+**Check everything** (changes nothing). Either the main script's own check:
 
 ```
 sudo bash setup-44net-tailscale.sh --check
+```
+
+or the separate [Check Node](#-check-node-for-44net-tailscale) script, which also works on nodes without 44Net or without Tailscale:
+
+```
+sudo bash check-node.sh
 ```
 
 **Undo it all** (removes what the main script did; the firewall script has its own remove,
