@@ -10,7 +10,9 @@ and so is `firewall-44net.sh`.
   anyone whether their node is healthy: AllStar running and registered, 44Net tunnel up and
   talking, Tailscale up and logged in, the 44Net + Tailscale routing rules and clock fix,
   firewall on the public 44Net address, IPv6, DNS. Plain OK / NOTE / PROBLEM lines, each
-  PROBLEM with a hint, and a summary at the end.
+  PROBLEM with a hint, and a summary at the end. Last line, only when every check is OK (green):
+  "AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no
+  problems." Otherwise (red) how many problems were found.
 - In color on a terminal: OK green, NOTE yellow, PROBLEM red, with a FIX line under each
   PROBLEM in plain words. No color when saved to a file or with NO_COLOR=1.
 - Never fixes anything itself. Only for simple things (start AllStar, start the tunnel, start

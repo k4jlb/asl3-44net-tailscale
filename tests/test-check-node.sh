@@ -135,7 +135,7 @@ good_all() {
 
 # 1. Healthy hand-made wg0 + Tailscale
 reset_env; good_all; run_check "$(mkwg wg0)"
-expect "wg0 + Tailscale healthy: no PROBLEM, exit 0" "+0 PROBLEM" "-PROBLEM  " "+looks healthy" "+44Net tunnel: wg0 \(made by hand\)" "+rules 4900 and 5000" "+5001-5003" "+changed nothing"
+expect "wg0 + Tailscale healthy: no PROBLEM, exit 0" "+0 PROBLEM" "-PROBLEM  " "+\\*\\*\\* AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems\\. \\*\\*\\*$" "+44Net tunnel: wg0 \(made by hand\)" "+rules 4900 and 5000" "+5001-5003" "+changed nothing"
 [[ $RC == 0 ]] && pass "healthy exit code 0" || fail "healthy exit code $RC"
 
 # 2. Tunnel named 44net
@@ -150,18 +150,18 @@ expect "wg44net found from web page" "+44Net tunnel: wg44net \(made by the AllSt
 # 4. Tailscale only (no 44Net), IPv6 on, no firewall: no false alarms
 reset_env; export F_UP="tailscale0" F_ACTIVE="asterisk tailscaled" F_REG=1 F_TSLOGIN=1 F_V6=1
 run_check "$T/empty"
-expect "Tailscale only: no PROBLEM" "+0 PROBLEM" "+no 44Net tunnel on this node" "+only needed when a node has both" "+IPv6 is on. Fine without 44Net" "+no firewall running. Fine" "-ifconfig"
+expect "Tailscale only: no PROBLEM" "+0 PROBLEM" "+AllStar and Tailscale check out" "+no 44Net tunnel on this node" "+only needed when a node has both" "+IPv6 is on. Fine without 44Net" "+no firewall running. Fine" "-ifconfig"
 [[ $RC == 0 ]] && pass "Tailscale only exit code 0" || fail "Tailscale only exit code $RC"
 
 # 5. 44Net only (no Tailscale installed)
 reset_env; good_all; export F_UP="wg0" F_RULES=0 F_CLOCK=0 F_ACTIVE="asterisk firewalld" F_NOCMD="tailscale"
 run_check "$(mkwg wg0)"
-expect "44Net only: no PROBLEM, rules not asked for" "+0 PROBLEM" "+Tailscale is not installed" "+only needed when a node has both" "-missing"
+expect "44Net only: no PROBLEM, rules not asked for" "+0 PROBLEM" "+AllStar and 44Net check out" "+Tailscale is not installed" "+only needed when a node has both" "-missing"
 
 # 6. Both, but routing rules missing, IPv6 on, extra services open on 44Net
 reset_env; good_all; export F_RULES=0 F_CLOCK=0 F_V6=1 F_ZONE_SVC="iax2 cockpit http"
 run_check "$(mkwg wg0)"
-expect "problems found and explained (report only, no setup/firewall commands)" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+README step 4" "+Run the setup script, README step 3" "+3 PROBLEM" "+Wait at least 3 minutes" "-firewall-cmd --" "-Cut and paste" "-curl -fLO" "-tar -c"
+expect "problems found and explained (report only, no setup/firewall commands)" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+README step 4" "+Run the setup script, README step 3" "+3 PROBLEM" "+Wait at least 3 minutes" "+3 PROBLEMS FOUND" "-firewall-cmd --" "-Cut and paste" "-curl -fLO" "-tar -c"
 [[ $RC == 1 ]] && pass "problem exit code 1" || fail "problem exit code $RC"
 
 # 7. Tunnel down, old handshake, not registered, Tailscale logged out, DNS broken

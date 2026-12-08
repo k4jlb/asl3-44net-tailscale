@@ -501,16 +501,24 @@ check_dns() {
 }
 
 summary() {
+  local what pl="S"
+  if (( HAS_44 && HAS_TS )); then what="AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems."
+  elif (( HAS_44 )); then what="AllStar and 44Net check out: no problems found."
+  elif (( HAS_TS )); then what="AllStar and Tailscale check out: no problems found."
+  else what="AllStar checks out: no problems found."
+  fi
+  (( N_PROB == 1 )) && pl=""
   echo
   echo "${C_HEAD}=== Summary ===${C_END}"
   echo "  ${C_OK}${N_OK} OK${C_END}, ${C_NOTE}${N_NOTE} NOTE${C_END}, ${C_PROB}${N_PROB} PROBLEM${C_END}"
-  if (( N_PROB == 0 )); then
-    echo "  ${C_OK}Your node looks healthy.${C_END}"
-  else
-    echo "  ${C_PROB}Something needs a look: read the red PROBLEM lines and the FIX line under each.${C_END}"
-    echo "  Just rebooted? Wait at least 3 minutes after start-up and run this check again first."
-  fi
   echo "  This check changed nothing on your node."
+  echo
+  if (( N_PROB == 0 )); then
+    echo "  ${C_OK}*** ${what} ***${C_END}"
+  else
+    echo "  Just rebooted? Wait at least 3 minutes after start-up and run this check again first."
+    echo "  ${C_PROB}*** ${N_PROB} PROBLEM${pl} FOUND: read the red PROBLEM lines above and the FIX line under each. ***${C_END}"
+  fi
 }
 
 # ------------------------------------------------------------------------------

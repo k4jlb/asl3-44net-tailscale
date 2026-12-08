@@ -278,7 +278,7 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`3b262191bd412a9d33345e50a18fbcc3e286578d803cce64235fc5cfa53d47f4`
+`9dad21b982438ca7196d3715dd47043bef050eb69629bc3dbb1cccf7ce3c16fe`
 
 **What the lines mean** (in color on your screen):
 
@@ -298,8 +298,13 @@ The fingerprint it prints should be exactly:
   what they will change first, make a backup, and can be undone. Whether to fix it is
   your choice.
 
-At the end it adds them up. **"Your node looks healthy."** means all is well.
-If you see a PROBLEM right after a reboot, wait a couple of minutes and run it again.
+At the very bottom it adds them up. When **every** check is OK, the last line is green:
+
+**\*\*\* AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems. \*\*\***
+
+(On a node with only 44Net or only Tailscale, it names just those.) If anything is wrong, the
+last line is red instead and says how many problems it found. If you see a PROBLEM right
+after a reboot, wait at least 3 minutes and run it again.
 
 **What it checks, in plain words:**
 
