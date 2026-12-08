@@ -3,6 +3,34 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-08 (new optional Check Node script, check-node.sh 1.0.0)
+The main script `setup-44net-tailscale.sh` is **unchanged** (still 2.0.0, same fingerprint),
+and so is `firewall-44net.sh`.
+- **New, separate and optional:** `check-node.sh`. **Looks only, changes nothing.** Tells
+  anyone whether their node is healthy: AllStar running and registered, 44Net tunnel up and
+  talking, Tailscale up and logged in, the 44Net + Tailscale routing rules and clock fix,
+  firewall on the public 44Net address, IPv6, DNS. Plain OK / NOTE / PROBLEM lines, each
+  PROBLEM with a hint, and a summary at the end. Last line, only when every check is OK (green):
+  "AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no
+  problems." Otherwise (red) how many problems were found.
+- In color on a terminal: OK green, NOTE yellow, PROBLEM red, with a FIX line under each
+  PROBLEM in plain words. No color when saved to a file or with NO_COLOR=1.
+- Never fixes anything itself. Only for simple things (start AllStar, start the tunnel, start
+  Tailscale or log in) it shows one command to cut and paste; those change no files. Firewall
+  and setup problems are reported only, pointing to README step 3 or 4 (both show their
+  changes first, back up, and can be undone).
+- Firewall section (report only) names every door open on the public 44Net address (SSH,
+  Cockpit, Node Control 5038, web pages, mDNS, ...) and what it is, for firewalld and ufw; catches a zone
+  or ufw that lets everything in; lists programs listening for outside connections; says
+  plainly when there is no firewall.
+- Works on nodes with 44Net + Tailscale, Tailscale only, or 44Net only: what you do not use
+  is skipped, not counted as a problem. Finds the tunnel by itself (`wg0`, `44net`,
+  `wg44net`); `--interface NAME` to pick it.
+- Says to wait at least 3 minutes after start-up; if the node started less than 3 minutes
+  ago it says how many seconds to wait.
+- README: new section "CHECK Node for 44Net-Tailscale" (step 5 in the install table) with a
+  one-line download-and-run command. Tests: `tests/test-check-node.sh`.
+
 ## 2026-12-07 (new optional firewall script, firewall-44net.sh 1.0.0)
 The main script `setup-44net-tailscale.sh` is **unchanged** (still 2.0.0, same fingerprint).
 - **New, separate and optional:** `firewall-44net.sh`. Closes the public 44Net address except

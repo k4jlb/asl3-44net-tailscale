@@ -49,3 +49,14 @@ root, socat, and for those parts ufw and firewalld:
 ```
 sudo bash tests/test-firewall-44net.sh
 ```
+
+## The optional Check Node script (`check-node.sh`)
+
+Also separate, with its own version (`SCRIPT_VERSION` near its top) and its own fingerprint
+line in README.md (the "CHECK Node" section). It only looks; it must never change anything.
+When it changes: update its fingerprint in README.md, add a CHANGELOG entry, and run its
+tests on any Linux box (they fake a node; nothing real is touched):
+
+```
+sudo bash tests/test-check-node.sh
+```
