@@ -255,58 +255,40 @@ offers to close anything extra.
 
 # ✅ **CHECK** Node for 44Net-Tailscale
 
-**Optional. Looks only, changes nothing.** Run it anytime you want to know if your node is
-working the way it should: after setting up, after an update, after a trip in the car, or
-just because. Anyone can use it, even if you did not use the other scripts on this page.
+**Optional. Looks only, changes nothing.** It tells you if your node is working the way it
+should: AllStar, 44Net and Tailscale. Works on any AllStar node, with or without 44Net or
+Tailscale. Anything you do not use is skipped.
 
-It checks **AllStar**, **44Net** and **Tailscale**, and how they get along. It works on a
-node with all three, with **Tailscale only** (no 44Net), or with **44Net only** (no
-Tailscale). Anything you do not use is skipped, not counted as a problem. It finds your
-44Net tunnel by itself (`wg0`, `44net` or the web page's `wg44net`).
+**Wait at least 3 minutes** after the node starts up (reboot, power-up, or running the setup
+script) before you run it. Too soon, and you may see problems that go away on their own.
 
-> [!IMPORTANT]
-> **Wait at least 3 minutes** after the node starts up (after a reboot, a power-up, or
-> running the setup script) **before you run the check.** The 44Net tunnel and AllStar
-> registration need that long to settle. Run it too soon and you may see PROBLEM lines that
-> go away on their own. If the node started less than 3 minutes ago, the check tells you
-> how many more seconds to wait.
-
-**Run the check** (one line: downloads it and runs it):
+**One-line cut and paste only:**
 
 ```
-cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/check-node.sh && sha256sum check-node.sh && sudo bash check-node.sh
+cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/check-node.sh && sudo bash check-node.sh
 ```
 
-The fingerprint it prints should be exactly:
-`9dad21b982438ca7196d3715dd47043bef050eb69629bc3dbb1cccf7ce3c16fe`
+That's it. It downloads the check and runs it.
 
-**What the lines mean** (in color on your screen):
+**Reading the result** (in color on your screen):
 
-- 🟢 **OK** (green): good.
-- 🟡 **NOTE** (yellow): information only. Nothing to fix.
-- 🔴 **PROBLEM** (red): something to look at. Right under it, a **FIX** line says in plain
-  words what is wrong and what to do.
+- 🟢 **OK**: good.
+- 🟡 **NOTE**: information only. Nothing to fix.
+- 🔴 **PROBLEM**: something to look at. The **FIX** line right under it says what to do.
 
-**It will not mess up a working node.** The check never fixes anything by itself.
+When everything is OK, the very last line is green and says
+**AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems.**
+If anything is wrong, the last line is red and says how many problems it found.
 
-- For simple things only (AllStar stopped, the 44Net tunnel stopped, Tailscale stopped or
-  logged out), it also shows **"Cut and paste this to correct the issue in terminal:"** and
-  one command. Those only start something or log in; they change no files.
-- **Firewall and setup problems are reported only.** It tells you what is open or missing
-  and who could reach it, and points you to the step on this page that fixes it
-  (step 3, the setup script, or step 4, the optional firewall helper). Both of those show
-  what they will change first, make a backup, and can be undone. Whether to fix it is
-  your choice.
+The check never changes anything by itself. For a few simple things (AllStar, the 44Net
+tunnel or Tailscale stopped, or Tailscale logged out) it shows one command to cut and paste
+that only starts it again. Firewall and setup problems are only reported, with the step on
+this page that fixes them (step 3 or step 4). Whether to fix them is your choice.
 
-At the very bottom it adds them up. When **every** check is OK, the last line is green:
+<details>
+<summary><b>More (optional): what it checks, and the fingerprint</b></summary>
 
-**\*\*\* AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems. \*\*\***
-
-(On a node with only 44Net or only Tailscale, it names just those.) If anything is wrong, the
-last line is red instead and says how many problems it found. If you see a PROBLEM right
-after a reboot, wait at least 3 minutes and run it again.
-
-**What it checks, in plain words:**
+What it checks:
 
 1. **AllStar** is running and your node is registered.
 2. **44Net** tunnel is up and talking to the 44Net server (if you have 44Net).
@@ -315,16 +297,27 @@ after a reboot, wait at least 3 minutes and run it again.
    power-cut clock fix is in place (only on nodes with both).
 5. **Firewall and open doors:** your public 44Net address only lets in AllStar (and
    EchoLink or VOTER). Anything else open there, such as SSH, Cockpit, Node Control (5038)
-   or web pages, shows in **red** with what it is, because **anyone on the internet** could
-   reach it. Also lists the programs on your node that listen for outside connections, and
-   says plainly if no firewall is running. Works with firewalld and ufw.
+   or web pages, shows in **red**, because anyone on the internet could reach it. Works
+   with firewalld and ufw, and says plainly if no firewall is running.
 6. **IPv6** is off (only matters with 44Net).
 7. **Name lookups (DNS)** work.
 
-Already downloaded it once? Run it again any time with just:
+To check the download was not damaged, this should print exactly
+`9dad21b982438ca7196d3715dd47043bef050eb69629bc3dbb1cccf7ce3c16fe`:
 
 ```
-sudo bash check-node.sh
+sha256sum check-node.sh
+```
+
+</details>
+
+### Remove the check
+
+**DO NOT RUN NOW.** The check changes nothing on your node, so there is nothing to undo.
+Only if you want to delete the downloaded check file from your home folder:
+
+```
+rm ~/check-node.sh
 ```
 
 ## Check, undo, update
@@ -335,11 +328,7 @@ sudo bash check-node.sh
 sudo bash setup-44net-tailscale.sh --check
 ```
 
-or the separate [Check Node](#-check-node-for-44net-tailscale) script, which also works on nodes without 44Net or without Tailscale:
-
-```
-sudo bash check-node.sh
-```
+or the separate [Check Node](#-check-node-for-44net-tailscale) (the one-line cut and paste in that section), which also works on nodes without 44Net or without Tailscale.
 
 **Undo it all** (removes what the main script did; the firewall script has its own remove,
 in step 4). **DO NOT RUN NOW** unless you want to undo:

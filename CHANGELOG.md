@@ -3,6 +3,11 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-08 (README: Check Node section made simpler)
+No script changed. The "CHECK Node" section now starts with one "One-line cut and paste
+only" box; what it checks and the fingerprint are folded under "More (optional)"; the
+remove box is last, marked DO NOT RUN NOW.
+
 ## 2026-12-08 (new optional Check Node script, check-node.sh 1.0.0)
 The main script `setup-44net-tailscale.sh` is **unchanged** (still 2.0.0, same fingerprint),
 and so is `firewall-44net.sh`.
