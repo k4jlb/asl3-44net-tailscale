@@ -3,6 +3,21 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-08 (Check Node 1.1.0: clearer list of listening programs)
+Only `check-node.sh` changed; it still looks only and changes nothing. `setup-44net-tailscale.sh`
+and `firewall-44net.sh` are unchanged.
+- **Listening programs list in plain words.** Each line now says what the program is, for
+  example "Allmon3 web page" (16080), "Allmon3 live status feed for one node" (16700, 16701, ...),
+  "mDNS, announces this node's name on your local network" (5353). The port is no longer
+  repeated as its own label (before: `16080/tcp (allmon3): 16080/tcp`).
+- **Random UDP ports** (32768 and up, for example from avahi-daemon) are put together on one
+  line per program and marked "random ports, normal".
+- **Sorted:** SSH, Node Control (5038), Cockpit and web pages first, then other programs,
+  random ports last. Programs this check does not know say "not known to this check".
+- Wording: "AllStar node number on this computer" (no more "number(s)"), the summary says NOTE
+  is "information only, nothing to fix", and "can not" is now "cannot".
+- Tests: `tests/test-check-node.sh` now 34 checks, including a list like the one seen on a real node.
+
 ## 2026-12-08 (README: Check Node section made simpler)
 No script changed. The "CHECK Node" section now starts with one "One-line cut and paste
 only" box; what it checks and the fingerprint are folded under "More (optional)"; the

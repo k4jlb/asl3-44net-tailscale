@@ -36,7 +36,7 @@
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
-SCRIPT_VERSION="1.0.0"
+SCRIPT_VERSION="1.1.0"
 
 # Where to look (can be pointed elsewhere for testing only).
 WG_DIR="${CHECK_NODE_WG_DIR:-/etc/wireguard}"
@@ -204,7 +204,9 @@ check_allstar() {
     safe_ "changes no files or settings. AllStar links drop for a few seconds."
   fi
   nodes=$(asterisk -rx "rpt localnodes" 2>/dev/null | grep -oE '^[[:space:]]*[0-9]{4,7}[[:space:]]*$' | tr -d ' ' | tr '\n' ' ')
-  [[ -n "${nodes// /}" ]] && note "node number(s) on this computer: ${nodes% }"
+  nodes="${nodes% }"
+  if [[ "$nodes" == *" "* ]]; then note "AllStar node numbers on this computer: ${nodes}"
+  elif [[ -n "$nodes" ]]; then note "AllStar node number on this computer: ${nodes}"; fi
 }
 
 check_44net() {
@@ -360,7 +362,8 @@ what_is() {
     vnc-server|5900/tcp)   echo "VNC remote desktop" ;;
     rdp|3389/tcp)          echo "remote desktop" ;;
     mysql|3306/tcp)        echo "database" ;;
-    *)                     echo "$1" ;;
+    *)  if [[ "$1" =~ ^[0-9]+/(tcp|udp)$ ]]; then local l; l=$(listener_label "$1" ""); echo "${l#*|}"
+        else echo "not known to this check"; fi ;;
   esac
 }
 is_allstar_ok() { [[ "$1" =~ ^(iax2|echolink|rtcm|voter|4569/udp|5198-5199/udp|5198/udp|5199/udp|1667/udp)$ ]]; }
@@ -380,6 +383,59 @@ public_listeners() {
       if (p=="udp" && (port==68 || port==546 || port==41641 || port==123)) next  # DHCP, Tailscale, time
       if (match(prog, /"[^"]+"/)) prog=substr(prog, RSTART+1, RLENGTH-2); else prog="?"
       print port "/" p " " prog }' | sort -u -t' ' -k1,1
+}
+
+# One line for a program listening on a port: plain words for what it is, and how to sort it
+# (the ones that matter most first). Prints "RANK|LABEL". $1 = port/proto, $2 = program.
+listener_label() {
+  local pp="$1" prog="$2" port="${1%/*}" proto="${1#*/}"
+  case "$pp" in
+    22/tcp)    echo "10|SSH, remote log-in to the node" ;;
+    5038/tcp)  echo "11|Node Control / AMI, can control your AllStar node" ;;
+    9090/tcp)  echo "12|Cockpit, the node's admin web page" ;;
+    80/tcp)    echo "13|web pages (Allmon, Supermon, AllScan, ...)" ;;
+    443/tcp)   echo "14|secure web pages (Allmon, Supermon, AllScan, ...)" ;;
+    8088/tcp|8089/tcp) echo "15|Asterisk web interface" ;;
+    16080/tcp) echo "16|Allmon3 web page" ;;
+    5900/tcp)  echo "20|VNC remote desktop" ;;
+    3389/tcp)  echo "20|remote desktop" ;;
+    139/tcp|445/tcp) echo "20|Windows file sharing" ;;
+    3306/tcp)  echo "20|database" ;;
+    25/tcp)    echo "20|mail server" ;;
+    111/tcp|111/udp) echo "40|rpcbind, old file-sharing helper (not needed on a node)" ;;
+    631/tcp|631/udp) echo "40|printer sharing" ;;
+    53/tcp|53/udp)   echo "40|DNS name server" ;;
+    5353/udp)  echo "50|mDNS, announces this node's name on your local network (normal)" ;;
+    *)
+      if [[ "$proto" == tcp && ( "$prog" == allmon3 || -z "$prog" ) && "$port" =~ ^167[0-9][0-9]$ ]]; then
+        echo "17|Allmon3 live status feed for one node (normal)"
+      elif [[ "$proto" == udp ]] && (( port >= 32768 )); then
+        echo "90|random port, normal"
+      elif [[ "$proto" == tcp ]]; then
+        echo "30|not known to this check"
+      else
+        echo "60|not known to this check"
+      fi ;;
+  esac
+}
+
+# The "port/proto program" lines from public_listeners, as a sorted list in plain words.
+# Random UDP ports are put together on one line per program.
+print_listeners() {
+  local line pp prog lab rank text
+  while read -r pp prog; do
+    [[ -n "$pp" ]] || continue
+    lab=$(listener_label "$pp" "$prog")
+    rank="${lab%%|*}"; text="${lab#*|}"
+    printf '%s|%06d|%s|%s|%s\n' "$rank" "${pp%/*}" "$pp" "$prog" "$text"
+  done <<<"$1" | sort -t'|' -k1,1n -k2,2n | awk -F'|' '
+    $1 == 90 { r[$4] = (r[$4] == "" ? $3 : r[$4] ", " $3); if (!($4 in seen)) { seen[$4]=1; order[++n]=$4 }; next }
+    { prog = ($4 == "?" ? "[program unknown]" : "[program: " $4 "]")
+      shown = ($4 != "?" && index(tolower($5), tolower($4)) > 0) ? "" : "   " prog
+      printf "           - %-10s %s%s\n", $3, $5, shown }
+    END { for (i=1; i<=n; i++) { p=order[i]; prog=(p == "?" ? "[program unknown]" : "[program: " p "]")
+            k = split(r[p], a, ", ")
+            printf "           - %-10s %s   %s\n", r[p], (k > 1 ? "random ports, normal" : "random port, normal"), prog } }'
 }
 
 check_firewall() {
@@ -442,7 +498,7 @@ check_firewall() {
   elif have iptables && iptables -S ASL3_44NET >/dev/null 2>&1; then
     ok "firewall rules from firewall-44net.sh are in place (iptables): only AllStar gets in on 44Net"; FW_STATE="checked"
   elif have nft && [[ -n "$(nft list ruleset 2>/dev/null)" ]]; then
-    note "nftables rules found; this check can not tell what they let in on 44Net"
+    note "nftables rules found; this check cannot tell what they let in on 44Net"
     FW_STATE="unknown"
   else
     FW_STATE="none"
@@ -462,11 +518,11 @@ check_firewall() {
   case "$FW_STATE" in
     none)
       prob "these programs answer anyone on the internet through your 44Net address (no firewall):"
-      while read -r line; do echo "           - ${line%% *} (${line#* }): $(what_is "${line%% *}")"; done <<<"$listeners"
+      print_listeners "$listeners"
       more "A firewall on 44Net blocks them there and keeps them working over Tailscale (see above)." ;;
     *)
-      note "programs listening for connections (your firewall decides who reaches them; see above):"
-      while read -r line; do echo "           - ${line%% *} (${line#* }): $(what_is "${line%% *}")"; done <<<"$listeners" ;;
+      note "programs on this node waiting for connections (your firewall above decides who can reach them):"
+      print_listeners "$listeners" ;;
   esac
 }
 
@@ -491,7 +547,7 @@ check_dns() {
   if getent ahostsv4 register.allstarlink.org >/dev/null 2>&1; then
     ok "name lookups work (register.allstarlink.org found)"
   else
-    prob "name lookups do not work, so the node can not find AllStarLink servers"
+    prob "name lookups do not work, so the node cannot find AllStarLink servers"
     more "First check the node has internet (Wi-Fi or hotspot connected). This shows the DNS servers it uses:"
     look_ "cat ${RESOLV}"
     more "Fine to have 1.1.1.1 and 8.8.8.8 there. A restart often fixes it:"
@@ -510,7 +566,7 @@ summary() {
   (( N_PROB == 1 )) && pl=""
   echo
   echo "${C_HEAD}=== Summary ===${C_END}"
-  echo "  ${C_OK}${N_OK} OK${C_END}, ${C_NOTE}${N_NOTE} NOTE${C_END}, ${C_PROB}${N_PROB} PROBLEM${C_END}"
+  echo "  ${C_OK}${N_OK} OK${C_END}, ${C_NOTE}${N_NOTE} NOTE${C_END} (information only, nothing to fix), ${C_PROB}${N_PROB} PROBLEM${C_END}"
   echo "  This check changed nothing on your node."
   echo
   if (( N_PROB == 0 )); then

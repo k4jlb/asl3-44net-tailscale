@@ -303,7 +303,7 @@ What it checks:
 7. **Name lookups (DNS)** work.
 
 To check the download was not damaged, this should print exactly
-`9dad21b982438ca7196d3715dd47043bef050eb69629bc3dbb1cccf7ce3c16fe`:
+`aa0be14abdde1591d4daa36073102b78e530f33ca318f3d47f05ad6b23b530cd`:
 
 ```
 sha256sum check-node.sh
