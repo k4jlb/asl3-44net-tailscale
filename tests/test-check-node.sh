@@ -191,7 +191,17 @@ reset_env; good_all; export F_ACTIVE="asterisk tailscaled"; run_check "$(mkwg wg
 expect "no firewall with 44Net" "+PROBLEM  NO FIREWALL found" "+README step 4" "-firewall-44net.sh --"
 export F_SS="tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 127.0.0.1:5038 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\nudp UNCONN 0 0 0.0.0.0:4569 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\ntcp LISTEN 0 128 [::]:9090 [::]:* users:((\"systemd\",pid=1,fd=3))\ntcp LISTEN 0 128 100.64.0.9:80 0.0.0.0:* users:((\"apache2\",pid=3,fd=3))\n"
 run_check "$(mkwg wg0)"
-expect "no firewall: listening programs listed" "+answer anyone on the internet" "+- 22/tcp \\(sshd\\): SSH" "+- 9090/tcp \\(systemd\\): Cockpit" "-5038/tcp \\(" "-4569" "-80/tcp \\(apache2"
+expect "no firewall: listening programs listed" "+answer anyone on the internet" "+- 22/tcp +SSH, remote log-in to the node +\\[program: sshd\\]" "+- 9090/tcp +Cockpit" "-5038/tcp" "-4569" "-80/tcp"
+
+# 10a. With a firewall: listening list has plain labels, important first, random UDP grouped,
+#      and never repeats the port as its own label (as seen on a real node).
+reset_env; good_all
+export F_SS="tcp LISTEN 0 128 0.0.0.0:16080 0.0.0.0:* users:((\"allmon3\",pid=4,fd=3))\ntcp LISTEN 0 128 0.0.0.0:16700 0.0.0.0:* users:((\"allmon3\",pid=4,fd=4))\ntcp LISTEN 0 128 0.0.0.0:16701 0.0.0.0:* users:((\"allmon3\",pid=4,fd=5))\nudp UNCONN 0 0 0.0.0.0:43997 0.0.0.0:* users:((\"avahi-daemon\",pid=5,fd=3))\nudp UNCONN 0 0 0.0.0.0:46952 0.0.0.0:* users:((\"avahi-daemon\",pid=5,fd=4))\nudp UNCONN 0 0 0.0.0.0:54834 0.0.0.0:* users:((\"avahi-daemon\",pid=5,fd=5))\nudp UNCONN 0 0 0.0.0.0:5353 0.0.0.0:* users:((\"avahi-daemon\",pid=5,fd=6))\ntcp LISTEN 0 128 0.0.0.0:5038 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\ntcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\n"
+run_check "$(mkwg wg0)"
+expect "listening list: plain labels" "+NOTE     programs on this node waiting for connections" "+- 16080/tcp +Allmon3 web page$" "+- 16700/tcp +Allmon3 live status feed" "+- 43997/udp, 46952/udp, 54834/udp +random ports, normal +\\[program: avahi-daemon\\]" "+- 5353/udp +mDNS" "-16080/tcp \\(allmon3\\): 16080" "-: [0-9]+/(tcp|udp)$" "+0 PROBLEM"
+LIST=$(grep -E '^ +- [0-9]' <<<"$OUT" | awk '{print $2}' | tr '\n' ' ')
+[[ "$LIST" == "22/tcp 5038/tcp 16080/tcp 16700/tcp 16701/tcp 5353/udp 43997/udp, "* ]] && pass "listening list: SSH and 5038 first, random UDP last" || fail "listening list order: $LIST"
+expect "node number wording and NOTE explained" "+NOTE     AllStar node number on this computer: 99999" "-number\\(s\\)" "+NOTE \\(information only, nothing to fix\\)"
 
 # 10b. firewalld zone that also holds Wi-Fi: reported, no commands
 reset_env; good_all; export F_ZONE_SVC="iax2 ssh" F_ZONE_IFS="wg0 wlan0"; run_check "$(mkwg wg0)"
@@ -213,7 +223,7 @@ reset_env; good_all; export F_ACTIVE="tailscaled firewalld"; run_check "$(mkwg w
 expect "asterisk stopped" "+PROBLEM  AllStar \(Asterisk\) is not running" "+Cut and paste this to correct the issue in terminal:" "+^    sudo systemctl restart asterisk$"
 
 # 12. Options
-run_check "$T/empty" --version; expect "--version" "+^1\.0\.0$"
+run_check "$T/empty" --version; expect "--version" "+^1\.1\.0$"
 run_check "$T/empty" --bogus;   expect "unknown option" "+Unknown option"
 
 # 13. Read-only: the script has no command that writes or changes anything
