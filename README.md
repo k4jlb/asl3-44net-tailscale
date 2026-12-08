@@ -278,13 +278,18 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`85274b8f244799a529556db4980a8cf9d6132fa92bb01520af9649bade118256`
+`5a462422b3a4304ba576a6636ab302f08d3e6362664ce422ce584584027eda8b`
 
-**What the lines mean:**
+**What the lines mean** (in color on your screen):
 
-- **OK**: good.
-- **NOTE**: information only. Nothing to fix.
-- **PROBLEM**: something to look at. The next line says what to do.
+- 🟢 **OK** (green): good.
+- 🟡 **NOTE** (yellow): information only. Nothing to fix.
+- 🔴 **PROBLEM** (red): something to look at. Right under it, a **FIX** line says in plain
+  words what to do, then **"Cut and paste this to correct the issue in terminal:"** with
+  the exact command on its own line. Copy that line and paste it in your terminal.
+
+The check **never runs those commands itself**. It only shows them, so nothing changes
+unless you paste one. Most of them ask before they change anything.
 
 At the end it adds them up. **"Your node looks healthy."** means all is well.
 If you see a PROBLEM right after a reboot, wait a couple of minutes and run it again.

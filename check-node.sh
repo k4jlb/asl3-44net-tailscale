@@ -27,7 +27,10 @@
 # Each line starts with:
 #   OK       good
 #   NOTE     information only, nothing to fix
-#   PROBLEM  something to look at (with a hint how)
+#   PROBLEM  something to look at; the FIX line under it says what to do, and a
+#            "Cut and paste this" line gives the command to copy. This check only PRINTS those
+#            commands; it never runs them.
+# On a terminal: OK is green, NOTE yellow, PROBLEM red. Set NO_COLOR=1 for none.
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
@@ -39,12 +42,29 @@ RESOLV="${CHECK_NODE_RESOLV:-/etc/resolv.conf}"
 NM_DISPATCH="/etc/NetworkManager/dispatcher.d/90-asl3-44net-tailscale"
 
 N_OK=0; N_NOTE=0; N_PROB=0
+ME="$0"; [[ -f "$ME" ]] || ME="check-node.sh"   # when piped in (curl ... | sudo bash)
+# Colours only on a real terminal (not when saved to a file), and not if NO_COLOR is set.
+if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != "dumb" ]]; then
+  C_OK=$'\e[1;32m'; C_NOTE=$'\e[1;33m'; C_PROB=$'\e[1;31m'; C_HEAD=$'\e[1m'; C_RUN=$'\e[1;36m'; C_END=$'\e[0m'
+else
+  C_OK=""; C_NOTE=""; C_PROB=""; C_HEAD=""; C_RUN=""; C_END=""
+fi
+LAST=""   # "prob" right after a PROBLEM line, so the hint under it is labelled FIX
 say()  { echo "$*"; }
-head_() { echo; echo "=== $* ==="; }
-ok()   { echo "  OK       $*"; N_OK=$((N_OK+1)); }
-note() { echo "  NOTE     $*"; N_NOTE=$((N_NOTE+1)); }
-prob() { echo "  PROBLEM  $*"; N_PROB=$((N_PROB+1)); }
-more() { echo "           $*"; }                 # a second line for the one above
+head_() { echo; echo "${C_HEAD}=== $* ===${C_END}"; }
+ok()   { echo "  ${C_OK}OK       $*${C_END}"; N_OK=$((N_OK+1)); LAST=""; }
+note() { echo "  ${C_NOTE}NOTE${C_END}     $*"; N_NOTE=$((N_NOTE+1)); LAST=""; }
+prob() { echo "  ${C_PROB}PROBLEM  $*${C_END}"; N_PROB=$((N_PROB+1)); LAST="prob"; }
+more() {                                         # a second line for the one above
+  if [[ "$LAST" == prob ]]; then echo "  ${C_PROB}  FIX:${C_END}  $*"; else echo "           $*"; fi
+}
+# A command that fixes the PROBLEM above. Only PRINTED for you to copy; this check never runs it.
+# Usage: run_ "command"  or  look_ "command" (a command that only shows something).
+run_()  { echo "  ${C_PROB}  Cut and paste this to correct the issue in terminal:${C_END}"; echo "    ${C_RUN}$*${C_END}"; }
+look_() { echo "  ${C_PROB}  Cut and paste this to see more:${C_END}"; echo "    ${C_RUN}$*${C_END}"; }
+REPO_RAW="https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main"
+SETUP_LINE="cd ~ && curl -fLO ${REPO_RAW}/setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh"
+FW_LINE="cd ~ && curl -fLO ${REPO_RAW}/firewall-44net.sh && sudo bash firewall-44net.sh --dry-run"
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # ------------------------------------------------------------------------------
@@ -138,14 +158,16 @@ HAS_44=0; HAS_TS=0; TS_IP=""
 check_allstar() {
   head_ "1. AllStar"
   if ! have asterisk; then
-    prob "AllStar (Asterisk) is not installed here. Is this an AllStarLink node?"
+    prob "AllStar (Asterisk) is not installed here"
+    more "Run this check on your AllStarLink node. Nothing to fix here."
     return
   fi
   if systemctl is-active --quiet asterisk 2>/dev/null; then
     ok "AllStar (Asterisk) is running"
   else
     prob "AllStar (Asterisk) is not running"
-    more "See why with:  sudo systemctl status asterisk"
+    more "Start AllStar again with the command below, wait 3 minutes, then run this check again."
+    run_ "sudo systemctl restart asterisk"
     return
   fi
   local reg http_reg nodes
@@ -156,9 +178,13 @@ check_allstar() {
     ok "node is registered with AllStarLink"
   elif [[ -z "$reg$http_reg" ]]; then
     prob "could not ask AllStar about registration"
+    more "Wait at least 3 minutes after start-up and run this check again. If it stays, restart AllStar:"
+    run_ "sudo systemctl restart asterisk"
   else
     prob "node is not registered with AllStarLink yet"
-    more "Normal right after a reboot: wait at least 3 minutes after start-up and run this again."
+    more "Normal right after a reboot: wait at least 3 minutes after start-up and run this check again."
+    more "Still not registered after that? Restart AllStar, wait 3 minutes, check again:"
+    run_ "sudo systemctl restart asterisk"
   fi
   nodes=$(asterisk -rx "rpt localnodes" 2>/dev/null | grep -oE '^[[:space:]]*[0-9]{4,7}[[:space:]]*$' | tr -d ' ' | tr '\n' ' ')
   [[ -n "${nodes// /}" ]] && note "node number(s) on this computer: ${nodes% }"
@@ -173,7 +199,8 @@ check_44net() {
   elif (( r == 2 )); then
     HAS_44=1; WG_IF=""
     prob "$PICK_MSG"
-    more "Or pick it yourself:  sudo bash $0 --interface NAME"
+    more "Stop the tunnel you do not use, or tell this check which one to look at (put its name in place of NAME):"
+    run_ "sudo bash ${ME} --interface NAME"
     return
   fi
   HAS_44=1
@@ -185,9 +212,12 @@ check_44net() {
   if ! if_up "$WG_IF"; then
     prob "${WG_IF} is not running"
     if [[ "$WG_KIND" == "nm" ]]; then
-      more "Start it on the AllStarLink web page (44Net Connect)."
+      more "Start it on the AllStarLink web page (44Net Connect page), then run this check again."
     else
-      more "See why with:  sudo systemctl status wg-quick@${WG_IF}"
+      more "Start it with the command below (best done at the node or on your home network):"
+      run_ "sudo systemctl start wg-quick@${WG_IF}"
+      more "If it will not start:"
+      look_ "sudo systemctl status wg-quick@${WG_IF}"
     fi
     return
   fi
@@ -203,11 +233,15 @@ check_44net() {
         ok "talking to the 44Net server (last handshake ${age} seconds ago)"
       else
         prob "no recent contact with the 44Net server (last handshake ${age} seconds ago, should be under 180)"
-        more "Check the node has internet. Right after a reboot, wait at least 3 minutes and run this again."
+        more "Check the node has internet. Right after a reboot, wait at least 3 minutes and run this check again."
+        more "If it stays, a restart usually fixes it (you will need to log back in afterwards):"
+        run_ "sudo reboot"
       fi
     else
       prob "the 44Net server has not answered yet (no handshake)"
-      more "Right after a reboot, wait at least 3 minutes and run this again. If it stays, the node's clock or internet may be off."
+      more "Right after a reboot, wait at least 3 minutes and run this check again."
+      more "If it stays, the node's clock or internet may be off. This shows the clock (look for 'synchronized: yes'):"
+      look_ "timedatectl"
     fi
   else
     note "the 'wg' command is missing, so the handshake was not checked"
@@ -234,7 +268,8 @@ check_tailscale() {
   HAS_TS=1
   if ! systemctl is-active --quiet tailscaled 2>/dev/null; then
     prob "Tailscale is installed but not running"
-    more "Start it with:  sudo systemctl start tailscaled"
+    more "Start it with:"
+    run_ "sudo systemctl enable --now tailscaled"
     return
   fi
   TS_IP=$(tailscale ip -4 2>/dev/null | head -1)
@@ -242,7 +277,8 @@ check_tailscale() {
     ok "Tailscale is up and logged in: ${TS_IP}"
   else
     prob "Tailscale is running but not logged in"
-    more "Log in with:  sudo tailscale up --accept-dns=false"
+    more "Log in with the command below. It prints a web link: open it and sign in."
+    run_ "sudo tailscale up --accept-dns=false"
   fi
 }
 
@@ -268,7 +304,8 @@ check_together() {
   done
   if (( miss )); then
     prob "the rules that keep Tailscale out of the 44Net tunnel are missing (4900, 5000)"
-    more "Tailscale may stop working after a reboot. Run setup-44net-tailscale.sh (README step 3)."
+    more "Tailscale may stop working after a reboot. Run the setup script (README step 3); it asks before changing anything:"
+    run_ "$SETUP_LINE"
   else
     ok "Tailscale is kept out of the 44Net tunnel (rules 4900 and 5000)"
   fi
@@ -282,7 +319,8 @@ check_together() {
       ok "rules helper for the web page tunnel is installed"
     else
       prob "rules helper for the web page tunnel is missing; the rules will not come back after a reboot"
-      more "Run setup-44net-tailscale.sh again (README step 3)."
+      more "Run the setup script again (README step 3); it asks before changing anything:"
+      run_ "$SETUP_LINE"
     fi
   fi
 }
@@ -302,7 +340,8 @@ check_firewall() {
         ok "your public 44Net address only lets in AllStar (and EchoLink/VOTER if set): zone ${zone}"
       else
         prob "your public 44Net address (zone ${zone}) is also open to the whole internet for: ${extra% }"
-        more "Close what you do not need there. Optional helper: firewall-44net.sh (README step 4)."
+        more "Close what you do not need there. The firewall helper (README step 4) shows what it would close; this first command changes nothing:"
+        run_ "$FW_LINE"
       fi
     fi
     if (( HAS_TS )); then
@@ -328,7 +367,8 @@ check_firewall() {
       note "nftables rules found; this check can not tell what they allow on 44Net"
     else
       prob "no firewall found, and your 44Net address is public (anyone on the internet can reach it)"
-      more "Set one up. Optional helper: firewall-44net.sh (README step 4)."
+      more "Set one up. The firewall helper (README step 4) shows what it would do; this first command changes nothing:"
+      run_ "$FW_LINE"
     fi
   else
     note "no firewall running. Fine for a node at home behind a router; a node with its own public address should have one."
@@ -343,8 +383,9 @@ check_ipv6() {
     ok "IPv6 is off (no public IPv6 addresses)"
   elif (( HAS_44 )); then
     prob "IPv6 is on. With 44Net, IPv6 traffic can go around the tunnel (common on phone hotspots):"
-    while read -r line; do more "$line"; done <<<"$v6"
-    more "setup-44net-tailscale.sh turns it off (README step 3)."
+    while read -r line; do echo "           $line"; done <<<"$v6"
+    more "The setup script turns it off (README step 3); it asks before changing anything:"
+    run_ "$SETUP_LINE"
   else
     note "IPv6 is on. Fine without 44Net."
   fi
@@ -356,18 +397,21 @@ check_dns() {
     ok "name lookups work (register.allstarlink.org found)"
   else
     prob "name lookups do not work, so the node can not find AllStarLink servers"
-    more "Look at the 'nameserver' lines in ${RESOLV}"
+    more "First check the node has internet (Wi-Fi or hotspot connected). This shows the DNS servers it uses:"
+    look_ "cat ${RESOLV}"
+    more "Fine to have 1.1.1.1 and 8.8.8.8 there. A restart often fixes it:"
+    run_ "sudo reboot"
   fi
 }
 
 summary() {
   echo
-  echo "=== Summary ==="
-  echo "  ${N_OK} OK, ${N_NOTE} NOTE, ${N_PROB} PROBLEM"
+  echo "${C_HEAD}=== Summary ===${C_END}"
+  echo "  ${C_OK}${N_OK} OK${C_END}, ${C_NOTE}${N_NOTE} NOTE${C_END}, ${C_PROB}${N_PROB} PROBLEM${C_END}"
   if (( N_PROB == 0 )); then
-    echo "  Your node looks healthy."
+    echo "  ${C_OK}Your node looks healthy.${C_END}"
   else
-    echo "  Something needs a look: read the PROBLEM lines above."
+    echo "  ${C_PROB}Something needs a look: read the red PROBLEM lines. Under each: what to do, and a command to cut and paste.${C_END}"
     echo "  Just rebooted? Wait at least 3 minutes after start-up and run this check again first."
   fi
   echo "  This check changed nothing on your node."
@@ -377,7 +421,7 @@ summary() {
 while (( $# )); do
   case "$1" in
     --version)     echo "$SCRIPT_VERSION"; exit 0 ;;
-    -h|--help)     sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help)     sed -n '2,32p' "$0" 2>/dev/null || echo "See https://github.com/k4jlb/asl3-44net-tailscale"; exit 0 ;;
     --interface)   shift; WANT_IF="${1:-}" ;;
     --interface=*) WANT_IF="${1#*=}" ;;
     *) echo "Unknown option '$1' (use --interface NAME, --version or --help)" >&2; exit 2 ;;
@@ -388,7 +432,7 @@ if [[ -n "$WANT_IF" ]] && ! valid_ifname "$WANT_IF"; then
   echo "'${WANT_IF}' is not a valid tunnel name" >&2; exit 2
 fi
 if [[ $EUID -ne 0 ]]; then
-  echo "Please run it with sudo:  sudo bash $0" >&2
+  echo "Please run it with sudo:  sudo bash ${ME}" >&2
   echo "(It only looks. It needs sudo to read the tunnel and AllStar status.)" >&2
   exit 2
 fi

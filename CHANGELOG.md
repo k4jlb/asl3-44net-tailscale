@@ -11,6 +11,10 @@ and so is `firewall-44net.sh`.
   talking, Tailscale up and logged in, the 44Net + Tailscale routing rules and clock fix,
   firewall on the public 44Net address, IPv6, DNS. Plain OK / NOTE / PROBLEM lines, each
   PROBLEM with a hint, and a summary at the end.
+- In color on a terminal: OK green, NOTE yellow, PROBLEM red. Under each PROBLEM: a FIX line in
+  plain words, then "Cut and paste this to correct the issue in terminal:" and the command on
+  its own line. The check only shows these commands; it never runs them. No color when saved
+  to a file or with NO_COLOR=1.
 - Works on nodes with 44Net + Tailscale, Tailscale only, or 44Net only: what you do not use
   is skipped, not counted as a problem. Finds the tunnel by itself (`wg0`, `44net`,
   `wg44net`); `--interface NAME` to pick it.

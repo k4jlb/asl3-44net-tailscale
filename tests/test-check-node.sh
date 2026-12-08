@@ -145,13 +145,13 @@ expect "44Net only: no PROBLEM, rules not asked for" "+0 PROBLEM" "+Tailscale is
 # 6. Both, but routing rules missing, IPv6 on, extra services open on 44Net
 reset_env; good_all; export F_RULES=0 F_CLOCK=0 F_V6=1 F_ZONE_SVC="iax2 cockpit http"
 run_check "$(mkwg wg0)"
-expect "problems found and explained" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the whole internet for: cockpit http" "+3 PROBLEM" "+Wait at least 3 minutes"
+expect "problems found and explained" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the whole internet for: cockpit http" "+3 PROBLEM" "+Wait at least 3 minutes" "+^    cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh$" "+firewall-44net.sh --dry-run$"
 [[ $RC == 1 ]] && pass "problem exit code 1" || fail "problem exit code $RC"
 
 # 7. Tunnel down, old handshake, not registered, Tailscale logged out, DNS broken
 reset_env; good_all; export F_UP="tailscale0" F_REG=0 F_TSLOGIN=0 F_DNS=0
 run_check "$(mkwg wg0)"
-expect "tunnel down etc." "+PROBLEM  wg0 is not running" "+wg-quick@wg0" "+not registered" "+not logged in" "+name lookups do not work"
+expect "tunnel down etc." "+PROBLEM  wg0 is not running" "+wg-quick@wg0" "+not registered" "+not logged in" "+^    sudo tailscale up --accept-dns=false$" "+^    sudo systemctl start wg-quick@wg0$" "+Cut and paste this to see more:" "+name lookups do not work"
 reset_env; good_all; export F_HS=900; run_check "$(mkwg wg0)"
 expect "stale handshake" "+no recent contact.*900 seconds"
 reset_env; good_all; export F_HS=0; run_check "$(mkwg wg0)"
@@ -176,18 +176,32 @@ expect "no firewall with 44Net" "+PROBLEM  no firewall found"
 
 # 11. Asterisk not running
 reset_env; good_all; export F_ACTIVE="tailscaled firewalld"; run_check "$(mkwg wg0)"
-expect "asterisk stopped" "+PROBLEM  AllStar \(Asterisk\) is not running" "+systemctl status asterisk"
+expect "asterisk stopped" "+PROBLEM  AllStar \(Asterisk\) is not running" "+Cut and paste this to correct the issue in terminal:" "+^    sudo systemctl restart asterisk$"
 
 # 12. Options
 run_check "$T/empty" --version; expect "--version" "+^1\.0\.0$"
 run_check "$T/empty" --bogus;   expect "unknown option" "+Unknown option"
 
 # 13. Read-only: the script has no command that writes or changes anything
-if grep -nE '(^|[;&|[:space:]])(rm|mv|cp|tee|chattr|sed -i|ip (rule|route|link) (add|del|set)|firewall-cmd --(add|remove|set|reload|permanent)|nmcli (con|connection) (mod|up|down|add|delete)|systemctl (start|stop|restart|enable|disable)|tailscale (up|down|set|logout)|wg set|ufw (allow|deny|enable)|nft (add|delete|flush)|iptables -[ADIF])' "$SCRIPT" | grep -v '^\s*[0-9]*:\s*#' | grep -v 'more "' ; then
+if grep -nE '(^|[;&|[:space:]])(rm|mv|cp|tee|chattr|sed -i|ip (rule|route|link) (add|del|set)|firewall-cmd --(add|remove|set|reload|permanent)|nmcli (con|connection) (mod|up|down|add|delete)|systemctl (start|stop|restart|enable|disable)|tailscale (up|down|set|logout)|wg set|ufw (allow|deny|enable)|nft (add|delete|flush)|iptables -[ADIF])' "$SCRIPT" | grep -v '^\s*[0-9]*:\s*#' | grep -vE '(more|run_|look_) "' ; then
   fail "read-only: found a command that changes something (above)"
 else
   pass "read-only: no changing commands in the script"
 fi
+
+# 14. Colours: red PROBLEM + FIX line on a terminal; none when piped or with NO_COLOR
+reset_env; good_all; export F_RULES=0 F_CLOCK=0
+SCRIPT_CMD=$(command -v script); D=$(mkwg wg0); P="$T/ttypath"; mkdir -p "$P"
+for f in "$STUBS"/*; do ln -sf "$f" "$P/"; done
+for n in bash awk grep sed sort tail head tr date basename printf cat; do [[ -e "$P/$n" ]] || ln -s "$(command -v $n)" "$P/$n"; done
+OUT=$(TERM=xterm PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash $SCRIPT" /dev/null 2>&1)
+expect "terminal: PROBLEM red, FIX line, OK green" "+$(printf '\e')\\[1;31mPROBLEM" "+FIX:" "+$(printf '\e')\\[1;32mOK"
+OUT=$(TERM=xterm NO_COLOR=1 PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash $SCRIPT" /dev/null 2>&1)
+expect "NO_COLOR: no colour codes" "-$(printf '\e')\\[" "+PROBLEM"
+run_check "$D"
+expect "piped: no colour codes, FIX still shown" "-$(printf '\e')\\[" "+FIX:"
+OUT=$(TERM=xterm PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash < $SCRIPT" /dev/null 2>&1)
+expect "run as curl | sudo bash (script from stdin) works, coloured" "+$(printf '\e')\\[1;31mPROBLEM" "+Summary" "-bash: "
 
 rm -rf "$T"
 echo; echo "$PASS passed, $FAIL failed"
