@@ -81,7 +81,13 @@ esac
 S
 cat >"$STUBS/curl" <<'S'
 #!/bin/bash
-echo -n "${F_PUBIP:-}"
+# F_GHVER / F_GHCN: version numbers "on GitHub" (VERSION file / check-node.sh); empty = GitHub not reachable
+u="${!#}"
+case "$u" in
+  */VERSION) [[ -n "${F_GHVER:-}" ]] || exit 6; echo "$F_GHVER" ;;
+  */check-node.sh) [[ -n "${F_GHCN:-}" ]] || exit 6; printf '#!/usr/bin/env bash\n# x\nSCRIPT_VERSION="%s"\n' "$F_GHCN" ;;
+  *) echo -n "${F_PUBIP:-}" ;;
+esac
 S
 cat >"$STUBS/getent" <<'S'
 #!/bin/bash
@@ -114,7 +120,7 @@ run_check() {   # $1 test dir with etc/wireguard; rest: extra args
   for n in bash awk grep sed sort tail head tr date basename printf cat; do
     [[ -e "$p/$n" ]] || ln -s "$(command -v $n)" "$p/$n"
   done
-  OUT=$(PATH="$p" CHECK_NODE_WG_DIR="$wgdir" bash "$SCRIPT" "$@" 2>&1); RC=$?
+  OUT=$(PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" bash "$SCRIPT" "$@" 2>&1); RC=$?
 }
 expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   local name="$1"; shift; local ok=1 pat
@@ -127,7 +133,7 @@ expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   if (( ok )); then pass "$name"; else fail "$name"; echo "$OUT" | sed 's/^/      | /'; fi
 }
 mkwg() { local d="$T/wg.$RANDOM"; mkdir -p "$d"; for n in "$@"; do printf '[Interface]\nAddress = 44.1.2.3/32\nPrivateKey = x\n' >"$d/$n.conf"; done; echo "$d"; }
-reset_env() { unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
+reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
 good_all() {
   export F_UP="wg0 tailscale0" F_ADDR44="wg0 44.1.2.3/32" F_RULES=1 F_CLOCK=1 F_HS=30 \
     F_ACTIVE="asterisk tailscaled firewalld" F_REG=1 F_TSLOGIN=1 F_PUBIP=44.1.2.3 F_ZONE_SVC="iax2 echolink rtcm"
@@ -223,8 +229,32 @@ reset_env; good_all; export F_ACTIVE="tailscaled firewalld"; run_check "$(mkwg w
 expect "asterisk stopped" "+PROBLEM  AllStar \(Asterisk\) is not running" "+Cut and paste this to correct the issue in terminal:" "+^    sudo systemctl restart asterisk$"
 
 # 12. Options
-run_check "$T/empty" --version; expect "--version" "+^1\.1\.0$"
+run_check "$T/empty" --version; expect "--version" "+^1\.2\.0$"
 run_check "$T/empty" --bogus;   expect "unknown option" "+Unknown option"
+
+# 12b. Newer version on GitHub: red line at the top, never counted as a PROBLEM
+SV=$(sed -n 's/^SCRIPT_VERSION="\(.*\)"/\1/p' "$SCRIPT")
+reset_env; good_all; run_check "$(mkwg wg0)"
+expect "GitHub not reachable: no notice, still all OK" "-NEWER VERSION" "+0 PROBLEM"
+export F_GHCN="$SV" F_GHVER=2.0.0; run_check "$(mkwg wg0)"
+expect "same version on GitHub: no notice" "-NEWER VERSION"
+export F_GHCN=9.9.9; run_check "$(mkwg wg0)"
+expect "newer Check Node on GitHub" "+NEWER VERSION: Check Node 9\.9\.9 is on GitHub \(this one is $SV\)" "+curl -fLO .*/check-node\.sh && sudo bash check-node\.sh" "+see the red NEWER VERSION line at the top" "+0 PROBLEM"
+head -n 3 <<<"$OUT" | grep -q "NEWER VERSION" && pass "notice is at the top" || fail "notice is at the top"
+export F_GHCN=1.0.0; run_check "$(mkwg wg0)"
+expect "older Check Node on GitHub: no notice" "-NEWER VERSION"
+SD="$T/setupcopy"; mkdir -p "$SD"; printf '#!/usr/bin/env bash\n# x\nSCRIPT_VERSION="1.2.1"   # keep in step\n' >"$SD/setup-44net-tailscale.sh"
+reset_env; good_all; export F_GHCN="$SV" F_GHVER=2.0.0 F_SETUPDIR="$T/none $SD"; run_check "$(mkwg wg0)"
+expect "saved setup script older than GitHub" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node has 1\.2\.1\)" "+#check-undo-update" "+0 PROBLEM"
+printf '#!/bin/sh\n# Written by setup-44net-tailscale.sh 2.0.0. Remove with: sudo bash setup-44net-tailscale.sh --undo\n' >"$T/dispatch"
+export F_DISPATCH="$T/dispatch"; run_check "$(mkwg wg0)"
+expect "installed helper is current (newest wins): no notice" "-NEWER VERSION"
+reset_env; good_all; export F_GHVER=2.0.0; run_check "$(mkwg wg0)"
+expect "no setup script on this node: no setup notice" "-setup script"
+export F_GHVER='<html>9.9' F_GHCN='9.9.9; rm -rf /'; run_check "$(mkwg wg0)"
+expect "odd answer from GitHub is ignored" "-NEWER VERSION" "-rm -rf"
+reset_env; good_all; export F_GHCN=9.9.9 NO_UPDATE_CHECK=1; run_check "$(mkwg wg0)"; unset NO_UPDATE_CHECK
+expect "NO_UPDATE_CHECK=1 skips it" "-NEWER VERSION"
 
 # 13. Read-only: the script has no command that writes or changes anything
 if sed 's/"[^"]*"//g' "$SCRIPT" | grep -nE '(^|[;&|[:space:]])(rm|mv|cp|tee|chattr|sed -i|ip (rule|route|link) (add|del|set)|firewall-cmd --(add|remove|set|reload|permanent)|nmcli (con|connection) (mod|up|down|add|delete)|systemctl (start|stop|restart|enable|disable)|tailscale (up|down|set|logout)|wg set|ufw (allow|deny|enable)|nft (add|delete|flush)|iptables -[ADIF])' | grep -v '^\s*[0-9]*:\s*#' | grep -vE '(more|run_|look_) "' ; then

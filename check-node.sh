@@ -33,10 +33,12 @@
 #            change no files. Firewall and setup problems are reported only, with
 #            the README step that fixes them. This check never runs any fix itself.
 # On a terminal: OK is green, NOTE yellow, PROBLEM red. Set NO_COLOR=1 for none.
+# At the top, a red NEWER VERSION line shows when GitHub has a newer Check Node
+# or a newer setup script than this node has (NO_UPDATE_CHECK=1 to skip).
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
-SCRIPT_VERSION="1.1.0"
+SCRIPT_VERSION="1.2.0"
 
 # Where to look (can be pointed elsewhere for testing only).
 WG_DIR="${CHECK_NODE_WG_DIR:-/etc/wireguard}"
@@ -80,6 +82,64 @@ fix_firewall() {
   echo "           asks before each change, and has a remove option. Or close them yourself."
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# ------------------------------------------------------------------------------
+# Is a newer version on GitHub? Reads two tiny version numbers from GitHub (the
+# VERSION file and the top of check-node.sh). Downloads nothing else, installs
+# nothing, saves nothing, sends nothing about this node. Gives up after 5 seconds
+# and says nothing at all when GitHub cannot be reached. NO_UPDATE_CHECK=1 skips it.
+# ------------------------------------------------------------------------------
+GH_RAW="${CHECK_NODE_GH_RAW:-https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main}"
+GH_PAGE="https://github.com/k4jlb/asl3-44net-tailscale"
+NEWER=0
+ver_ok() { [[ "$1" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; }
+ver_gt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]; }
+gh_get() { curl -fsS --max-time 5 --connect-timeout 3 --max-filesize 65536 -A asl3-44net-tailscale-check "$@" 2>/dev/null; }
+# The setup script version on this node: the newest of a saved copy of
+# setup-44net-tailscale.sh (home folder, /root, here) and the web-page tunnel helper it wrote.
+setup_version_here() {
+  local d f v best="" dirs="${CHECK_NODE_SETUP_DIRS:-}"
+  if [[ -z "$dirs" ]]; then
+    dirs="/root $PWD"
+    if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" =~ ^[A-Za-z0-9._-]+$ && -d "/home/$SUDO_USER" ]]; then dirs="/home/$SUDO_USER $dirs"; fi
+  fi
+  for d in $dirs; do
+    f="$d/setup-44net-tailscale.sh"; [[ -f "$f" && -r "$f" ]] || continue
+    v=$(head -n 60 "$f" 2>/dev/null | sed -n 's/^SCRIPT_VERSION="\([0-9.]*\)".*/\1/p' | head -n 1)
+    if ver_ok "$v" && { [[ -z "$best" ]] || ver_gt "$v" "$best"; }; then best="$v"; fi
+  done
+  f="${CHECK_NODE_NM_DISPATCH:-$NM_DISPATCH}"
+  if [[ -f "$f" && -r "$f" ]]; then
+    v=$(head -n 3 "$f" 2>/dev/null | sed -n 's/^# Written by setup-44net-tailscale\.sh \([0-9][0-9.]*[0-9]\)\..*/\1/p' | head -n 1)
+    if ver_ok "$v" && { [[ -z "$best" ]] || ver_gt "$v" "$best"; }; then best="$v"; fi
+  fi
+  echo "$best"
+}
+check_updates() {
+  [[ -n "${NO_UPDATE_CHECK:-}" ]] && return 0
+  have curl || return 0
+  local out gv="" gc="" mine k v
+  # both questions at the same time, so the longest wait is about 5 seconds
+  out=$( { ( printf 'V %s\n' "$(gh_get "$GH_RAW/VERSION" | head -c 64 | head -n 1 | tr -d '\r[:space:]')" ) &
+           ( printf 'C %s\n' "$(gh_get -r 0-4095 "$GH_RAW/check-node.sh" | sed -n 's/^SCRIPT_VERSION="\([0-9.]*\)".*/\1/p' | head -n 1)" ) &
+           wait; } 2>/dev/null )
+  while read -r k v; do
+    case "$k" in V) gv="$v" ;; C) gc="$v" ;; esac
+  done <<<"$out"
+  if ver_ok "$gc" && ver_gt "$gc" "$SCRIPT_VERSION"; then
+    NEWER=1
+    echo "${C_PROB}NEWER VERSION: Check Node ${gc} is on GitHub (this one is ${SCRIPT_VERSION}).${C_END}"
+    echo "  To get it and run it, cut and paste this in terminal:"
+    echo "    cd ~ && curl -fLO ${GH_RAW}/check-node.sh && sudo bash check-node.sh"
+  fi
+  mine=$(setup_version_here)
+  if ver_ok "$gv" && ver_ok "$mine" && ver_gt "$gv" "$mine"; then
+    NEWER=1
+    echo "${C_PROB}NEWER VERSION: the 44Net + Tailscale setup script ${gv} is on GitHub (this node has ${mine}).${C_END}"
+    echo "  What is new and how to update: ${GH_PAGE}#check-undo-update"
+  fi
+  return 0
+}
 
 # ------------------------------------------------------------------------------
 # Finding the 44Net tunnel (same rules as setup-44net-tailscale.sh)
@@ -568,6 +628,7 @@ summary() {
   echo "${C_HEAD}=== Summary ===${C_END}"
   echo "  ${C_OK}${N_OK} OK${C_END}, ${C_NOTE}${N_NOTE} NOTE${C_END} (information only, nothing to fix), ${C_PROB}${N_PROB} PROBLEM${C_END}"
   echo "  This check changed nothing on your node."
+  (( NEWER )) && echo "  ${C_PROB}A newer version is on GitHub: see the red NEWER VERSION line at the top.${C_END}"
   echo
   if (( N_PROB == 0 )); then
     echo "  ${C_OK}*** ${what} ***${C_END}"
@@ -600,6 +661,7 @@ have ip || { echo "The 'ip' command is missing; this does not look like a Linux 
 
 say "Node check ${SCRIPT_VERSION} (looks only, changes nothing)   $(date '+%Y-%m-%d %H:%M')"
 say "Wait at least 3 minutes after the node starts up before trusting these results."
+check_updates
 up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
 if [[ -n "${up:-}" ]] && (( up < 180 )); then
   say "*** The node started only ${up} seconds ago. Some lines may say PROBLEM just because it is too soon."

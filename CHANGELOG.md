@@ -3,6 +3,18 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-08 (Check Node 1.2.0: red "newer version" line)
+Only `check-node.sh` changed; it still looks only and changes nothing. `setup-44net-tailscale.sh`
+(still 2.0.0) and `firewall-44net.sh` are unchanged.
+- **Red NEWER VERSION line at the top** when GitHub has a newer Check Node, or a newer setup
+  script than the one on this node (a saved `setup-44net-tailscale.sh` in your home folder or
+  /root, or the helper it wrote for web-page tunnels). A reminder line is added to the summary.
+  It is never counted as a PROBLEM.
+- How it checks: reads the `VERSION` file and the first lines of `check-node.sh` on GitHub,
+  both at once, at most 5 seconds. Downloads nothing else, saves nothing, sends nothing about
+  your node. If GitHub cannot be reached it says nothing. `NO_UPDATE_CHECK=1` skips it.
+- Tests: `tests/test-check-node.sh` now 44 checks.
+
 ## 2026-12-08 (Check Node 1.1.0: clearer list of listening programs)
 Only `check-node.sh` changed; it still looks only and changes nothing. `setup-44net-tailscale.sh`
 and `firewall-44net.sh` are unchanged.
