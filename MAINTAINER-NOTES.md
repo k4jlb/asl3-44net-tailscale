@@ -65,3 +65,13 @@ Nodes see a red **NEWER VERSION** line in Check Node when the number on GitHub i
 the `VERSION` file (compared with the setup script on the node) and `SCRIPT_VERSION` in
 `check-node.sh` (keep that line within the first lines of the file; the check reads only
 the first 4 KB). So bump the number whenever a script changes, and change `VERSION` last.
+
+## The cold-boot clock helper (`asl3-clock-sync`)
+
+Written by `setup-44net-tailscale.sh` (function `write_clock_sync`). The same three files are
+also given out as a stand-alone paste-in add-on, so keep them the same. Its tests run on any
+Linux box, no root, and touch nothing real:
+
+```
+bash tests/test-clock-sync.sh
+```

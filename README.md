@@ -2,7 +2,7 @@
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
 
-Version 2.0.0. Maintained by K4JLB.
+Version 2.1.0. Maintained by K4JLB.
 
 > **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
 > warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
@@ -95,7 +95,7 @@ What it does, in order:
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
    the line below. This catches a download that got cut off or damaged. It is not a
    security seal: the fingerprint lives on this same page.
-   `59d5dba8a1ebe0524b1e9416c4e10632dc3086aef11ab1e08ead028433010ef0`
+   `2803d362f02d50a19515d0c60107203f972a9bd6ed5fa0ddf88e72278c8770a6`
 3. Tells you which 44Net tunnel it found, shows the list of what it will change and asks
    **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
@@ -142,6 +142,12 @@ sudo bash setup-44net-tailscale.sh
 - **After a power cut** (car nodes), the clock and DNS can fix themselves even before
   44Net is back, so the tunnel reconnects in seconds instead of up to an hour. No clock
   battery needed. Tested on a real Raspberry Pi 5 cold boot with no clock battery.
+- **Clock set right after power-up** (new in 2.1.0): a Pi with no clock battery starts with
+  the wrong time, and the clock program may ask for the time once, before Wi-Fi or the phone
+  hotspot is ready, then wait about 17 minutes before asking again. Until the clock is right,
+  AllStar, 44Net and remote apps such as NodeRemote may not reach the node. A small helper
+  (`asl3-clock-sync`) now runs at every boot, asks again as soon as the network is up, and
+  stops once the clock is right. It also adds backup time servers in case one does not answer.
 - **Hand-made tunnel (`wg0` or other name):** the routing rules go in the tunnel's own file
   (for example `/etc/wireguard/wg0.conf`), which is backed up first, and the clock fix goes
   in its own small file (`clock-fix.conf`). If the file names the 44Net server, the name is
@@ -306,9 +312,12 @@ What it checks:
    with firewalld and ufw, and says plainly if no firewall is running.
 6. **IPv6** is off (only matters with 44Net).
 7. **Name lookups (DNS)** work.
+8. **Clock** is set from the internet (synchronized), and the cold-boot clock helper is
+   installed (only noted on nodes with 44Net). If the clock is wrong it shows a command
+   to cut and paste that asks for the time again (changes no files).
 
 To check the download was not damaged, this should print exactly
-`723ca1d16d944d69f11e378fecc40381f96b6025b2c454be357c7551c67afb8c`:
+`2e4f9c3184311c9790b7da910b1122a7d025e2a47f1a563501c8652f456af1be`:
 
 ```
 sha256sum check-node.sh

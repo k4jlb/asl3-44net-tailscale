@@ -38,7 +38,7 @@
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
-SCRIPT_VERSION="1.2.0"
+SCRIPT_VERSION="1.3.0"
 
 # Where to look (can be pointed elsewhere for testing only).
 WG_DIR="${CHECK_NODE_WG_DIR:-/etc/wireguard}"
@@ -616,6 +616,34 @@ check_dns() {
   fi
 }
 
+check_clock() {
+  head_ "8. Clock"
+  if ! have timedatectl; then
+    note "the 'timedatectl' command is missing, so the clock was not checked"
+    return
+  fi
+  local s now
+  s=$(timedatectl show -p NTPSynchronized --value 2>/dev/null)
+  now=$(date '+%Y-%m-%d %H:%M %Z')
+  if [[ "$s" == yes ]]; then
+    ok "the clock is set from the internet (synchronized): ${now}"
+  elif systemctl is-enabled --quiet systemd-timesyncd 2>/dev/null; then
+    prob "the clock is not synchronized (this node thinks it is ${now}). AllStar, 44Net and Tailscale need the right time."
+    more "Common on a Pi with no clock battery after a power-up. This makes it ask the internet for the time again now:"
+    run_ "sudo systemctl restart systemd-timesyncd"
+    safe_ "changes no files or settings. Wait 1 minute, then run this check again."
+  else
+    prob "the clock is not synchronized (this node thinks it is ${now}). AllStar, 44Net and Tailscale need the right time."
+    more "This node sets its clock with a different time program than the usual one. This shows the clock:"
+    look_ "timedatectl"
+  fi
+  if systemctl is-enabled --quiet asl3-clock-sync 2>/dev/null; then
+    ok "cold-boot clock helper is installed (asl3-clock-sync)"
+  elif (( HAS_44 )); then
+    note "cold-boot clock helper (asl3-clock-sync) is not installed. Running the latest setup-44net-tailscale.sh adds it."
+  fi
+}
+
 summary() {
   local what pl="S"
   if (( HAS_44 && HAS_TS )); then what="AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems."
@@ -674,5 +702,6 @@ check_together
 check_firewall
 check_ipv6
 check_dns
+check_clock
 summary
 (( N_PROB == 0 ))

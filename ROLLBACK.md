@@ -13,7 +13,8 @@ sudo reboot
 It puts back every hand-made tunnel file (for example `wg0.conf`) as it was before the first
 run, removes the boot setting files (`mobile-resilience.conf` and the clock fix
 `clock-fix.conf`), the web page tunnel helper (`90-asl3-44net-tailscale`) and its routing
-rules, the IPv6 setting file and the DNS lock. It only removes files and locks the script
+rules, the cold-boot clock helper (`asl3-clock-sync`, its boot file and the extra time
+servers), the IPv6 setting file and the DNS lock. It only removes files and locks the script
 itself made; anything you made by hand is left alone. It does not need to know the tunnel's
 name: it finds what it set up.
 
@@ -59,6 +60,18 @@ sudo rm -f /etc/NetworkManager/dispatcher.d/90-asl3-44net-tailscale
 (The routing rules go away at the reboot below.)
 
 ### Everyone
+
+```
+sudo systemctl disable asl3-clock-sync
+```
+
+```
+sudo rm -f /usr/local/sbin/asl3-clock-sync /etc/systemd/system/asl3-clock-sync.service /etc/systemd/timesyncd.conf.d/90-asl3-clock.conf
+```
+
+```
+sudo systemctl daemon-reload
+```
 
 ```
 sudo rm -f /etc/sysctl.d/90-asl3-disable-ipv6.conf

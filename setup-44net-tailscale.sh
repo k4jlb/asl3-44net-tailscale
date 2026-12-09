@@ -29,7 +29,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="2.0.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="2.1.0"   # keep in step with the VERSION file
 umask 077   # the tunnel's .conf file and its backups hold the private key
 
 WG_DIR="/etc/wireguard"
@@ -49,6 +49,14 @@ NM_DNS_FILE="/etc/NetworkManager/conf.d/90-asl3-dns-none.conf"
 RESOLV="/etc/resolv.conf"
 STATE_DIR="/var/lib/asl3-44net-tailscale"   # remembers what this script did, for --undo
 TS_DROPIN_DIR="/etc/systemd/system/tailscaled.service.d"
+# Cold-boot clock helper (asl3-clock-sync). A Pi with no clock battery starts with
+# the wrong time, and systemd-timesyncd may ask for the time once before Wi-Fi or a
+# phone hotspot is up, then wait ~17 minutes before asking again. The helper runs
+# once per boot and asks it to try again as soon as the network is up, until the
+# clock is synchronized. Extra time servers are added in case one does not answer.
+CLOCK_SYNC_BIN="/usr/local/sbin/asl3-clock-sync"
+CLOCK_SYNC_UNIT="/etc/systemd/system/asl3-clock-sync.service"
+CLOCK_SYNC_NTP="/etc/systemd/timesyncd.conf.d/90-asl3-clock.conf"
 
 # Firewall: since 2.0.0 this script changes no firewall. These two names are only
 # used by --undo, to put back what versions before 2.0.0 did (tailscale0 moved to
@@ -364,6 +372,67 @@ exit 0
   ok "routing rules helper for ${WG_IF} (${NM_DISPATCH})"
 }
 
+# Cold-boot clock helper: three small files. Same files as the stand-alone add-on.
+write_clock_sync() {
+  (umask 022
+   cat > "$CLOCK_SYNC_BIN" << 'EOF'
+#!/bin/sh
+# asl3-clock-sync: cold-boot clock fix for a node with no clock battery.
+# Written by setup-44net-tailscale.sh. Remove with: sudo bash setup-44net-tailscale.sh --undo
+# After a power-up the clock starts wrong, and systemd-timesyncd may ask for the
+# time once before Wi-Fi or the phone hotspot is ready, then wait a long time
+# before asking again. This keeps nudging it until the clock is synchronized,
+# then stops. It never sets the clock itself and never touches 44Net or Tailscale.
+# Runs once per boot (asl3-clock-sync.service). Gives up after 2 hours.
+systemctl is-enabled --quiet systemd-timesyncd 2>/dev/null || { echo "systemd-timesyncd not in use; nothing to do"; exit 0; }
+synced() { [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ]; }
+nudge() { echo "clock not synchronized yet ($1); restarting systemd-timesyncd"; systemctl restart systemd-timesyncd; }
+had_net=no
+i=0
+while [ "$i" -lt 720 ]; do          # 720 x 10 seconds = 2 hours
+  if synced; then echo "clock synchronized: $(date)"; exit 0; fi
+  if ip -4 route show default 2>/dev/null | grep -q .; then net=yes; else net=no; fi
+  i=$((i + 1))
+  if [ "$net" = yes ] && [ "$had_net" = no ]; then
+    sleep 5; synced || nudge "network just came up"
+  elif [ "$net" = yes ] && { { [ "$i" -le 90 ] && [ $((i % 6)) -eq 0 ]; } || [ $((i % 30)) -eq 0 ]; }; then
+    nudge "still waiting"           # every minute for 15 minutes, then every 5 minutes
+  fi
+  had_net=$net
+  sleep 10
+done
+echo "clock still not synchronized after 2 hours; systemd-timesyncd keeps trying on its own"
+exit 0
+EOF
+   chmod 755 "$CLOCK_SYNC_BIN"
+   cat > "$CLOCK_SYNC_UNIT" << 'EOF'
+# asl3-clock-sync: cold-boot clock fix (see /usr/local/sbin/asl3-clock-sync)
+# Written by setup-44net-tailscale.sh. Remove with: sudo bash setup-44net-tailscale.sh --undo
+[Unit]
+Description=Nudge the clock to synchronize after power-up (no clock battery)
+After=systemd-timesyncd.service
+
+[Service]
+Type=simple
+ExecStart=/bin/sh /usr/local/sbin/asl3-clock-sync
+
+[Install]
+WantedBy=multi-user.target
+EOF
+   mkdir -p "$(dirname "$CLOCK_SYNC_NTP")"
+   cat > "$CLOCK_SYNC_NTP" << 'EOF'
+# asl3-clock-sync: extra time servers, tried when the first one does not answer.
+# Written by setup-44net-tailscale.sh. Remove with: sudo bash setup-44net-tailscale.sh --undo
+# Adds to the servers already set; it does not replace them.
+[Time]
+NTP=time.cloudflare.com 0.debian.pool.ntp.org 1.debian.pool.ntp.org
+EOF
+  )
+  systemctl daemon-reload
+  systemctl enable asl3-clock-sync >/dev/null 2>&1 || warn "could not turn on asl3-clock-sync at boot"
+  ok "cold-boot clock helper (${CLOCK_SYNC_UNIT}, extra time servers in ${CLOCK_SYNC_NTP}; from next boot)"
+}
+
 # ------------------------------------------------------------------------------
 # --check : read-only health check
 # ------------------------------------------------------------------------------
@@ -502,6 +571,23 @@ do_check() {
   else
     warn "asterisk command not found"
   fi
+
+  say "=== 8. Clock ==="
+  if have timedatectl; then
+    if [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == yes ]]; then
+      ok "clock synchronized: $(date '+%Y-%m-%d %H:%M %Z')"
+    else
+      bad "clock not synchronized (node thinks it is $(date '+%Y-%m-%d %H:%M %Z'))"
+      say "        To ask for the time again now: sudo systemctl restart systemd-timesyncd"
+    fi
+  else
+    warn "timedatectl not found; clock not checked"
+  fi
+  if systemctl is-enabled --quiet asl3-clock-sync 2>/dev/null; then
+    ok "cold-boot clock helper turned on (asl3-clock-sync)"
+  else
+    warn "cold-boot clock helper (asl3-clock-sync) not turned on: run the setup again"
+  fi
 }
 
 # ------------------------------------------------------------------------------
@@ -553,6 +639,19 @@ do_undo() {
     fi
   fi
   (( found )) || say "  no 44Net tunnel settings from this script were found"
+  # Cold-boot clock helper (also the stand-alone add-on, which has the same files).
+  if [[ -f "$CLOCK_SYNC_UNIT" ]] && grep -q 'asl3-clock-sync' "$CLOCK_SYNC_UNIT"; then
+    systemctl disable asl3-clock-sync >/dev/null 2>&1 || true
+  fi
+  for f in "$CLOCK_SYNC_UNIT" "$CLOCK_SYNC_BIN" "$CLOCK_SYNC_NTP"; do
+    [[ -f "$f" ]] || continue
+    if grep -q 'asl3-clock-sync' "$f"; then
+      rm -f "$f"; ok "removed ${f}"
+    else
+      say "  ${f} was not written by this script; left in place"
+    fi
+  done
+  rmdir "$(dirname "$CLOCK_SYNC_NTP")" 2>/dev/null || true
   f="$SYSCTL_FILE"
   if [[ -f "$f" ]]; then
     if grep -q 'setup-44net-tailscale' "$f"; then
@@ -707,6 +806,8 @@ EOF
     say "    power-cut clock fix in place each time ${WG_IF} comes up. The web page's own"
     say "    tunnel settings are not touched."
   fi
+  say "  - add a cold-boot clock helper, so the clock is set as soon as Wi-Fi or the"
+  say "    hotspot is up (a Pi with no clock battery starts with the wrong time)"
   say "  - turn IPv6 off"
   (( lock_dns )) && say "  - lock ${RESOLV} so nothing overwrites it"
   say "It does NOT change your firewall (see the firewall advice at the end)."
@@ -810,6 +911,9 @@ EOF
   if grep -rqs 'wg-quick@' "$TS_DROPIN_DIR" 2>/dev/null; then
     warn "a tailscaled drop-in mentions wg-quick@ (an older hand-made fix). It is not needed any more but is harmless; see README."
   fi
+
+  # 6. Cold-boot clock helper (any tunnel kind)
+  write_clock_sync
 
   # 7. IPv6 off (44Net Connect is IPv4 only; a hotspot's IPv6 would go around it).
   #    Loopback keeps IPv6 so local services that listen on ::1 keep working.
