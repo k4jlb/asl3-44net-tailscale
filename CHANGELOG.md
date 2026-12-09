@@ -3,6 +3,25 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-09 (2.1.0: clock set right after a cold boot; Check Node 1.3.0)
+Found on a real car node (Raspberry Pi 5, no clock battery, phone hotspot): after a cold
+boot the clock stayed 14 hours behind for over 12 minutes. The clock program
+(systemd-timesyncd) asked for the time once, before the hotspot was ready, got no answer and
+waited about 17 minutes to try again. With the wrong time, NodeRemote said the node was
+unreachable. The power-cut clock fix (rules 5001-5003) was in place and working; it lets the
+time request out, but nothing made the clock program ask again.
+- **setup-44net-tailscale.sh 2.1.0:** adds a cold-boot clock helper for every kind of 44Net
+  tunnel: `/usr/local/sbin/asl3-clock-sync`, started at boot by `asl3-clock-sync.service`. It
+  asks the clock program to try again as soon as the network is up, then every minute, until
+  the clock is synchronized, and then stops (gives up after 2 hours). It never sets the clock
+  itself. Also adds backup time servers (`/etc/systemd/timesyncd.conf.d/90-asl3-clock.conf`),
+  which are added to yours, not in place of them. `--check` has a new section 8 (Clock);
+  `--undo` removes all three files.
+- **check-node.sh 1.3.0:** new section 8, Clock: OK when synchronized; PROBLEM when not, with
+  `sudo systemctl restart systemd-timesyncd` to cut and paste (changes no files). NOTE when a
+  44Net node does not have the helper yet. Still looks only.
+- `firewall-44net.sh` unchanged.
+
 ## 2026-12-08 (Check Node 1.2.0: red "newer version" line)
 Only `check-node.sh` changed; it still looks only and changes nothing. `setup-44net-tailscale.sh`
 (still 2.0.0) and `firewall-44net.sh` are unchanged.

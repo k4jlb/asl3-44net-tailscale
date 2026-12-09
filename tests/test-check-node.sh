@@ -79,6 +79,12 @@ case "$*" in
   "-g ipv4.addresses connection show"*) echo "$ad" ;;
 esac
 S
+# F_SYNC=0: clock not synchronized (default yes)
+cat >"$STUBS/timedatectl" <<'S'
+#!/bin/bash
+[[ "$*" == *NTPSynchronized* ]] && { [[ "${F_SYNC:-1}" == 1 ]] && echo yes || echo no; }
+exit 0
+S
 cat >"$STUBS/curl" <<'S'
 #!/bin/bash
 # F_GHVER / F_GHCN: version numbers "on GitHub" (VERSION file / check-node.sh); empty = GitHub not reachable
@@ -133,7 +139,7 @@ expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   if (( ok )); then pass "$name"; else fail "$name"; echo "$OUT" | sed 's/^/      | /'; fi
 }
 mkwg() { local d="$T/wg.$RANDOM"; mkdir -p "$d"; for n in "$@"; do printf '[Interface]\nAddress = 44.1.2.3/32\nPrivateKey = x\n' >"$d/$n.conf"; done; echo "$d"; }
-reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
+reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
 good_all() {
   export F_UP="wg0 tailscale0" F_ADDR44="wg0 44.1.2.3/32" F_RULES=1 F_CLOCK=1 F_HS=30 \
     F_ACTIVE="asterisk tailscaled firewalld" F_REG=1 F_TSLOGIN=1 F_PUBIP=44.1.2.3 F_ZONE_SVC="iax2 echolink rtcm"
@@ -228,8 +234,22 @@ expect "ufw default allow" "+lets EVERYTHING in by default"
 reset_env; good_all; export F_ACTIVE="tailscaled firewalld"; run_check "$(mkwg wg0)"
 expect "asterisk stopped" "+PROBLEM  AllStar \(Asterisk\) is not running" "+Cut and paste this to correct the issue in terminal:" "+^    sudo systemctl restart asterisk$"
 
+# 11b. Clock
+reset_env; good_all; run_check "$(mkwg wg0)"
+expect "clock synchronized, helper missing is only a NOTE" "+OK       the clock is set from the internet" "+NOTE     cold-boot clock helper" "+0 PROBLEM"
+export F_ACTIVE="$F_ACTIVE asl3-clock-sync systemd-timesyncd"; run_check "$(mkwg wg0)"
+expect "clock helper installed" "+OK       cold-boot clock helper is installed" "-NOTE     cold-boot"
+export F_SYNC=0; run_check "$(mkwg wg0)"
+expect "clock not synchronized: PROBLEM with timesyncd restart" "+PROBLEM  the clock is not synchronized" "+^    sudo systemctl restart systemd-timesyncd$" "+1 PROBLEM"
+export F_ACTIVE="asterisk tailscaled firewalld"; run_check "$(mkwg wg0)"
+expect "other time program: look only" "+PROBLEM  the clock is not synchronized" "+^    timedatectl$" "-restart systemd-timesyncd"
+reset_env; export F_UP="tailscale0" F_ACTIVE="asterisk tailscaled" F_REG=1 F_TSLOGIN=1; run_check "$T/empty"
+expect "no 44Net: no helper note" "-cold-boot clock helper" "+0 PROBLEM"
+reset_env; good_all; export F_NOCMD="timedatectl"; run_check "$(mkwg wg0)"
+expect "no timedatectl: note only" "+NOTE     the 'timedatectl' command is missing" "+0 PROBLEM"
+
 # 12. Options
-run_check "$T/empty" --version; expect "--version" "+^1\.2\.0$"
+run_check "$T/empty" --version; expect "--version" "+^1\.3\.0$"
 run_check "$T/empty" --bogus;   expect "unknown option" "+Unknown option"
 
 # 12b. Newer version on GitHub: red line at the top, never counted as a PROBLEM
