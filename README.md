@@ -2,7 +2,7 @@
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
 
-Version 2.1.0. Maintained by K4JLB.
+Version 2.2.0. Maintained by K4JLB.
 
 > **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
 > warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
@@ -95,7 +95,7 @@ What it does, in order:
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
    the line below. This catches a download that got cut off or damaged. It is not a
    security seal: the fingerprint lives on this same page.
-   `2803d362f02d50a19515d0c60107203f972a9bd6ed5fa0ddf88e72278c8770a6`
+   `8150c8efafdf92b82c4a5dc603e072f70ceb9f5c039ad344621c9802772aad7c`
 3. Tells you which 44Net tunnel it found, shows the list of what it will change and asks
    **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
@@ -313,11 +313,14 @@ What it checks:
 6. **IPv6** is off (only matters with 44Net).
 7. **Name lookups (DNS)** work.
 8. **Clock** is set from the internet (synchronized), and the cold-boot clock helper is
-   installed (only noted on nodes with 44Net). If the clock is wrong it shows a command
-   to cut and paste that asks for the time again (changes no files).
+   installed (only noted on nodes with 44Net). It also reads the helper's own record for
+   this start-up and says how many seconds after the network came up the clock was set
+   (the same as `journalctl -b -u asl3-clock-sync --no-pager`, so you no longer need to
+   type that). If the clock is wrong 3 minutes after start-up it shows a command to cut
+   and paste that asks for the time again (changes no files).
 
 To check the download was not damaged, this should print exactly
-`2e4f9c3184311c9790b7da910b1122a7d025e2a47f1a563501c8652f456af1be`:
+`cf9570bda0fd8c712ea89bdb8095d8ad69b33b9d890a747dd4c99ed7cb85a47e`:
 
 ```
 sha256sum check-node.sh
@@ -361,7 +364,10 @@ sudo reboot
 bash setup-44net-tailscale.sh --version
 ```
 
-**Update:** paste the one line under Quick install again.
+**Update:** paste the one line under [Step 3](#step-3-required-run-this-script-one-line) again.
+It is safe to run over any older version of this script, or over a node you set up by
+hand: it adds nothing twice, leaves your firewall alone, keeps a copy of any file of your
+own that it replaces, and `--undo` puts those back.
 
 If the script is no longer in your home folder, download it again first:
 

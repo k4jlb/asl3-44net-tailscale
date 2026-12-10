@@ -29,7 +29,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="2.1.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="2.2.0"   # keep in step with the VERSION file
 umask 077   # the tunnel's .conf file and its backups hold the private key
 
 WG_DIR="/etc/wireguard"
@@ -48,6 +48,12 @@ SYSCTL_FILE="/etc/sysctl.d/90-asl3-disable-ipv6.conf"
 NM_DNS_FILE="/etc/NetworkManager/conf.d/90-asl3-dns-none.conf"
 RESOLV="/etc/resolv.conf"
 STATE_DIR="/var/lib/asl3-44net-tailscale"   # remembers what this script did, for --undo
+# A file of your own (made by hand, or pasted from a guide) that this script is about
+# to replace is first copied here, under its full path, and --undo puts it back.
+SAVED_DIR="${STATE_DIR}/saved"
+# The version of this script that last set the node up (Check Node reads it).
+VERSION_FILE="${STATE_DIR}/version"
+OUR_MARK="Written by setup-44net-tailscale.sh"   # first lines of every file this script writes
 TS_DROPIN_DIR="/etc/systemd/system/tailscaled.service.d"
 # Cold-boot clock helper (asl3-clock-sync). A Pi with no clock battery starts with
 # the wrong time, and systemd-timesyncd may ask for the time once before Wi-Fi or a
@@ -104,6 +110,21 @@ die()  { echo "ERROR: $*" >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 fw_active() { have firewall-cmd && systemctl is-active --quiet firewalld; }
 nm_active() { have nmcli && systemctl is-active --quiet NetworkManager; }
+
+# Before replacing a file: if it is the node owner's own (no "Written by" line from
+# this script), keep a copy for --undo. Only the first copy is kept, so a re-run never
+# loses the original.
+keep_own() {
+  local f="$1" s
+  [[ -f "$f" ]] || return 0
+  grep -qF "$OUR_MARK" "$f" && return 0
+  s="${SAVED_DIR}${f}"
+  [[ -e "$s" ]] && return 0
+  mkdir -p "$(dirname "$s")"
+  cp -a "$f" "$s"
+  note "you already had ${f} (made by hand?). A copy is kept; --undo puts it back."
+}
+has_own() { [[ -f "${SAVED_DIR}$1" ]]; }
 
 # ------------------------------------------------------------------------------
 # Finding the 44Net tunnel
@@ -362,6 +383,7 @@ esac
 exit 0
 "
   mkdir -p "$(dirname "$NM_DISPATCH")"
+  keep_own "$NM_DISPATCH"
   (umask 022; printf '%s' "$text" > "${NM_DISPATCH}.new")
   chown root:root "${NM_DISPATCH}.new" 2>/dev/null || true
   chmod 755 "${NM_DISPATCH}.new"
@@ -374,6 +396,12 @@ exit 0
 
 # Cold-boot clock helper: three small files. Same files as the stand-alone add-on.
 write_clock_sync() {
+  local f
+  for f in "$CLOCK_SYNC_BIN" "$CLOCK_SYNC_UNIT" "$CLOCK_SYNC_NTP"; do keep_own "$f"; done
+  # The hand-pasted add-on (same files) was turned on at boot: remember that for --undo.
+  if has_own "$CLOCK_SYNC_UNIT" && systemctl is-enabled --quiet asl3-clock-sync 2>/dev/null; then
+    : > "${SAVED_DIR}/asl3-clock-sync.was-on"
+  fi
   (umask 022
    cat > "$CLOCK_SYNC_BIN" << 'EOF'
 #!/bin/sh
@@ -602,6 +630,14 @@ do_undo() {
     found=1
     cp -a "$b" "${b%.before-setup}"
     ok "restored ${b%.before-setup} from ${b}"
+    # The restored file has no Tailscale rules of its own: take this script's
+    # rules out now too (a hand-made file that has them keeps them running).
+    if ! grep -qE '100\.64\.0\.0/10|0x80000' "${b%.before-setup}"; then
+      for entry in "${RULES[@]}"; do
+        # shellcheck disable=SC2086  # selector words must split
+        while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
+      done
+    fi
   done
   # Only remove files this script wrote (they carry its name). A hand-made file
   # with the same name is left alone.
@@ -612,7 +648,8 @@ do_undo() {
       found=1
       if grep -q 'setup-44net-tailscale' "$f"; then
         rm -f "$f"; ok "removed ${f}"
-        if [[ "$f" == */clock-fix.conf ]]; then
+        # Your own clock fix comes back below: keep its rules running.
+        if [[ "$f" == */clock-fix.conf ]] && ! has_own "$f"; then
           for entry in "${CLOCK_RULES[@]}"; do
             # shellcheck disable=SC2086  # selector words must split
             while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
@@ -668,7 +705,30 @@ do_undo() {
   elif lsattr "$RESOLV" 2>/dev/null | awk '{print $1}' | grep -q i; then
     say "  ${RESOLV} was locked before this script ran; left locked (unlock: sudo chattr -i ${RESOLV})"
   fi
-  if [[ -f "$NM_DNS_FILE" ]]; then rm -f "$NM_DNS_FILE"; ok "removed ${NM_DNS_FILE}"; fi
+  if [[ -f "$NM_DNS_FILE" ]]; then
+    if grep -q 'setup-44net-tailscale' "$NM_DNS_FILE"; then
+      rm -f "$NM_DNS_FILE"; ok "removed ${NM_DNS_FILE}"
+    else
+      say "  ${NM_DNS_FILE} was not written by this script; left in place"
+    fi
+  fi
+  # Put back your own files that this script had replaced (kept in SAVED_DIR).
+  if [[ -d "$SAVED_DIR" ]]; then
+    while IFS= read -r -d '' f; do
+      d="${f#"$SAVED_DIR"}"
+      mkdir -p "$(dirname "$d")"
+      cp -a "$f" "$d"; rm -f "$f"
+      ok "put back your own ${d}"
+    done < <(find "$SAVED_DIR" -mindepth 2 -type f -print0 2>/dev/null)
+    if [[ -f "${SAVED_DIR}/asl3-clock-sync.was-on" ]]; then
+      systemctl daemon-reload
+      systemctl enable asl3-clock-sync >/dev/null 2>&1 && ok "your own asl3-clock-sync is turned on again"
+      rm -f "${SAVED_DIR}/asl3-clock-sync.was-on"
+    fi
+    rm -rf "$SAVED_DIR"
+  fi
+  systemctl daemon-reload
+  rm -f "$VERSION_FILE"
   undo_firewalld
   say ""
   say "Left in place on purpose (they protect the node):"
@@ -830,10 +890,35 @@ EOF
     awk -v postup="PostUp = ${POSTUP_CMDS}" -v predown="PreDown = ${PREDOWN_CMDS}" \
         -v rmark="$RULES_MARK" -v nmark="$NOTE_MARK" \
         -v ephost="$ep_host" -v epip="$ep_ip" -v epport="$ep_port" -v lockdns="$lock_dns" '
-      # drop rule lines from earlier runs or hand edits, wherever they are
+      # Rule commands from earlier runs or hand edits are taken out, wherever they
+      # are. Only those commands: anything else on the same line (an iptables
+      # command, say) is kept. A line left with nothing on it is dropped.
+      function ours(seg) {
+        return seg ~ /ip rule/ && seg ~ /(100\.64\.0\.0\/10 lookup 52|0x80000\/0xff0000 lookup main|dport (123|53) lookup main)/
+      }
+      function clean_hook(line,   val, n, i, segs, out, seg) {
+        val = line; sub(/^[^=]*=/, "", val)
+        gsub(/;[ \t]*do[ \t]*:[ \t]*;[ \t]*done/, " @@DODONE@@", val)   # keep "while ...; do :; done" together
+        n = split(val, segs, ";")
+        out = ""
+        for (i = 1; i <= n; i++) {
+          seg = segs[i]
+          if (ours(seg)) continue
+          gsub(/^[ \t]+|[ \t]+$/, "", seg)
+          if (seg == "") continue
+          out = out (out == "" ? "" : "; ") seg
+        }
+        gsub(/ @@DODONE@@/, "; do :; done", out)
+        return out
+      }
       index($0, rmark) { next }
-      /^[ \t]*(PreUp|PostUp|PreDown|PostDown)[ \t]*=/ &&
-        ($0 ~ /100\.64\.0\.0\/10 lookup 52/ || $0 ~ /0x80000\/0xff0000 lookup main/ || $0 ~ /dport 123 lookup main/) { next }
+      /^[ \t]*(PreUp|PostUp|PreDown|PostDown)[ \t]*=/ && ours($0) {
+        rest = clean_hook($0)
+        if (rest == "") next
+        key = $0; sub(/[ \t]*=.*/, "", key); sub(/^[ \t]+/, "", key)
+        print key " = " rest
+        next
+      }
       /^[ \t]*\[Interface\][ \t]*$/ && !done {
         print
         print "# --- added by setup-44net-tailscale.sh (" rmark "): re-run the script instead of editing ---"
@@ -876,6 +961,7 @@ EOF
     #    "After=tailscaled" here can form a boot-order loop with hand-made
     #    tailscaled drop-ins that say "After=wg-quick@<tunnel>".
     mkdir -p "$OVERRIDE_DIR"
+    keep_own "$OVERRIDE_FILE"; keep_own "$CLOCK_FILE"
     (umask 022; cat > "$OVERRIDE_FILE" << 'EOF'
 # Written by setup-44net-tailscale.sh
 [Unit]
@@ -917,6 +1003,7 @@ EOF
 
   # 7. IPv6 off (44Net Connect is IPv4 only; a hotspot's IPv6 would go around it).
   #    Loopback keeps IPv6 so local services that listen on ::1 keep working.
+  keep_own "$SYSCTL_FILE"
   (umask 022; cat > "$SYSCTL_FILE" << 'EOF'
 # Written by setup-44net-tailscale.sh: IPv6 off except loopback
 net.ipv6.conf.all.disable_ipv6 = 1
@@ -948,6 +1035,7 @@ EOF
       fi
     fi
     if [[ -d "$(dirname "$NM_DNS_FILE")" ]]; then
+      keep_own "$NM_DNS_FILE"
       (umask 022; printf '# Written by setup-44net-tailscale.sh\n[main]\ndns=none\n' > "$NM_DNS_FILE")
       ok "NetworkManager will not change DNS (from next boot)"
     fi
@@ -977,6 +1065,10 @@ EOF
     fi
     ok "routing rules active now"
   fi
+
+  # 10. Remember which version set this node up (Check Node compares it with GitHub).
+  mkdir -p "$STATE_DIR"
+  (umask 022; echo "$SCRIPT_VERSION" > "$VERSION_FILE")
 
   say ""
   say "Done. Nothing was restarted. To test everything, reboot when convenient:"
