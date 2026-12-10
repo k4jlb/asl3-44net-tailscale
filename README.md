@@ -172,26 +172,27 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 ## Step 5: Test your node (Check Node)
 
 > [!TIP]
-> **Test your node: copy this one line.** It only looks and **changes nothing.** Works on
-> any AllStar node, with or without 44Net or Tailscale. **Wait 3 minutes** after a reboot or
-> power-up first.
+> ## ✅ Test your node: copy this one line
+>
+> It only looks and **changes nothing.** Works on any AllStar node, with or without 44Net or
+> Tailscale. **Wait 3 minutes** after a reboot or power-up first.
 >
 > ```
 > cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/check-node.sh && sudo bash check-node.sh
 > ```
-
-**Reading the result** (in color on your screen):
-
-- 🟢 **OK**: good.
-- 🟡 **NOTE**: information only. Nothing to fix.
-- 🔴 **PROBLEM**: something to look at. The **FIX** line right under it says what to do.
-
-When everything is fine, the last line is green:
-**AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems.**
-If anything is wrong, the last line is red and says how many problems it found.
-
-A red **NEWER VERSION** line at the top only means GitHub has a newer script. It is not a
-problem with your node. To update, paste the Step 3 line again.
+>
+> **Reading the result** (in color on your screen):
+>
+> - 🟢 **OK**: good.
+> - 🟡 **NOTE**: information only. Nothing to fix.
+> - 🔴 **PROBLEM**: something to look at. The **FIX** line right under it says what to do.
+>
+> When everything is fine, the last line is green:
+> **AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems.**
+> If anything is wrong, the last line is red and says how many problems it found.
+>
+> A red **NEWER VERSION** line at the top only means GitHub has a newer script. It is not a
+> problem with your node. To update, paste the Step 3 line again.
 
 ---
 
