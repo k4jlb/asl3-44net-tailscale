@@ -227,6 +227,15 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > [!TIP]
 > ## What is new and how to update
 >
+> ```
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
+> ```
+>
+> **That one line updates it.** Copy it, paste it on your node, press Enter. It is the same line
+> as Step 3, and safe over any older version or a node set up by hand: it adds nothing twice
+> and leaves your firewall alone. Then reboot, wait 3 minutes, and run
+> [Step 5: Test your node](#step-5-test-your-node-check-node).
+>
 > **What is new in 2.3.0:**
 >
 > - At the very end, the setup script asks if you also want the optional firewall (Step 4)
@@ -236,15 +245,6 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > Earlier: 2.2.0 is safe over any older version or a node set up by hand. 2.1.0 added the
 > clock helper that sets the clock right after power-up. Full list:
 > [CHANGELOG.md](CHANGELOG.md).
->
-> **To update: copy this one line** (the same as Step 3). It is safe over any older version
-> or a node set up by hand: it adds nothing twice and leaves your firewall alone.
->
-> ```
-> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
-> ```
->
-> Then reboot, wait 3 minutes, and run [Step 5: Test your node](#step-5-test-your-node-check-node).
 >
 > **See the version you have:**
 >
