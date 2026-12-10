@@ -15,7 +15,7 @@
 # they are, and so does Node Control (5038) / web pages over Tailscale.
 #
 # Usage:
-#   sudo bash firewall-44net.sh              set up (you pick your firewall; asks before each change)
+#   sudo bash firewall-44net.sh              set up (finds your firewall; shows all changes, asks once)
 #   sudo bash firewall-44net.sh --dry-run    show exactly what it would do, change nothing
 #   sudo bash firewall-44net.sh --check      look only, change nothing
 #   sudo bash firewall-44net.sh --undo       take back what this script added
@@ -32,7 +32,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.1.0"
+SCRIPT_VERSION="1.2.0"
 umask 077
 
 STATE_DIR="/var/lib/asl3-44net-firewall"
@@ -52,12 +52,21 @@ WG_IF=""; WG_KIND=""; WG_UUID=""
 USE_ECHOLINK=0; USE_VOTER=0
 IAX_PORT=4569; VOTER_PORT=1667
 BACKED_UP=0; CHANGED=0; SKIPPED=0
+AUTO=0        # 1 = you said yes to the whole list once: no question per change
+PLAN_FILE=""  # set while working out the list of changes (a dry run, nothing done)
 
+# Colours only on a real terminal, and not if NO_COLOR is set (same as check-node.sh):
+# OK green, NOTE/WARN yellow, STOPPED red.
+if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-dumb}" != "dumb" ]]; then
+  C_OK=$'\e[1;32m'; C_NOTE=$'\e[1;33m'; C_PROB=$'\e[1;31m'; C_END=$'\e[0m'
+else
+  C_OK=""; C_NOTE=""; C_PROB=""; C_END=""
+fi
 say()  { echo "$*"; }
-ok()   { echo "  OK    $*"; }
-warn() { echo "  WARN  $*"; }
-note() { echo "  NOTE  $*"; }
-die()  { echo; echo "STOPPED: $*" >&2; echo "Nothing more was changed." >&2; exit 1; }
+ok()   { echo "  ${C_OK}OK${C_END}    $*"; }
+warn() { echo "  ${C_NOTE}WARN${C_END}  $*"; }
+note() { echo "  ${C_NOTE}NOTE${C_END}  $*"; }
+die()  { echo; echo "${C_PROB}STOPPED: $*${C_END}" >&2; echo "Nothing more was changed." >&2; exit 1; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
 # Read an answer from the keyboard (works even when the script is piped).
@@ -71,6 +80,13 @@ read_tty() {
     read -r ans || true
   fi
   printf '%s' "$ans"
+}
+ask_def() {   # $1 question, $2 1 = Enter means yes, 0 = Enter means no
+  local a
+  if [[ "$2" == 1 ]]; then printf '%s [Y/n] ' "$1"; else printf '%s [y/N] ' "$1"; fi
+  a=$(read_tty)
+  [[ -z "$a" ]] && { [[ "$2" == 1 ]]; return; }
+  [[ "$a" =~ ^[Yy]([Ee][Ss])?$ ]]
 }
 ask_yes() {   # $1 question. Default is NO: only y or yes counts.
   local a
@@ -206,14 +222,50 @@ read_ports() {
 }
 module_loaded() { grep -qE "^[[:space:]]*load[[:space:]]*=>[[:space:]]*$1" /etc/asterisk/modules.conf 2>/dev/null; }
 
+# Is it let in on the 44Net address right now? Prints open, closed or unknown.
+# Only firewalld can be read this way; for the others the answer is unknown.
+open_now() {   # $1 firewalld service name, $2 port (e.g. 5198-5199/udp)
+  if [[ "$FW" != firewalld ]] || ! firewalld_on; then echo unknown; return; fi
+  local z
+  z=$(firewall-cmd --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
+  [[ -z "$z" || "$z" == "no zone" ]] && z=$(firewall-cmd --permanent --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
+  [[ -z "$z" || "$z" == "no zone" ]] && z=$(firewall-cmd --get-default-zone 2>/dev/null)
+  if [[ " $(firewall-cmd --permanent --zone="$z" --list-services 2>/dev/null) " == *" $1 "* ]] ||
+     [[ " $(firewall-cmd --permanent --zone="$z" --list-ports 2>/dev/null) " == *" $2 "* ]]; then
+    echo open
+  else
+    echo closed
+  fi
+}
+
+# EchoLink and VOTER. Nothing is asked when what is open now already matches what
+# the node uses. Otherwise one question, and Enter keeps it as it is now.
+#   $1 name  $2 firewalld service  $3 port  $4 Asterisk module  $5 variable to set
+choose_one() {
+  local name="$1" svc="$2" port="$3" mod="$4" var="$5" state used=0
+  module_loaded "$mod" && used=1
+  state=$(open_now "$svc" "$port")
+  if [[ "$state" == open && $used == 1 ]]; then
+    ok "${name} is let in now and this node uses it: kept"; printf -v "$var" 1; return
+  fi
+  if [[ "$state" == closed && $used == 0 ]]; then
+    ok "${name} stays closed (this node does not use it)"; printf -v "$var" 0; return
+  fi
+  local qtext d=1
+  case "$state" in
+    open)   qtext="${name} is let in now, but this node does not seem to use it. Keep ${name} open (UDP ${port%/udp})? Enter keeps it." ;;
+    closed) qtext="This node seems to use ${name}, but it is not let in now. Let ${name} in (UDP ${port%/udp})?" ;;
+    *)      if (( used )); then qtext="This node seems to use ${name}. Let ${name} in (UDP ${port%/udp})?"
+            else qtext="This node does not seem to use ${name}. Let ${name} in anyway (UDP ${port%/udp})?"; d=0; fi ;;
+  esac
+  if ask_def "$qtext" "$d"; then printf -v "$var" 1; else printf -v "$var" 0; fi
+}
+
 choose_services() {
-  local def
   say ""
   say "AllStar (UDP ${IAX_PORT}) will always be let in on the 44Net address."
-  if module_loaded chan_echolink; then def="it looks like you DO use EchoLink"; else def="it looks like you do not use EchoLink"; fi
-  if ask_yes "Do you use EchoLink on this node (${def})? Let EchoLink in (UDP 5198-5199)?"; then USE_ECHOLINK=1; fi
-  if module_loaded chan_voter; then def="it looks like you DO use VOTER"; else def="most people do not"; fi
-  if ask_yes "Do you use VOTER / RTCM receivers over 44Net (${def})? Let VOTER in (UDP ${VOTER_PORT})?"; then USE_VOTER=1; fi
+  choose_one "EchoLink" echolink "5198-5199/udp" chan_echolink USE_ECHOLINK
+  choose_one "VOTER" rtcm "${VOTER_PORT}/udp" chan_voter USE_VOTER
 }
 
 # ------------------------------------------------------------------------------
@@ -290,8 +342,11 @@ step() {
   say ""
   say "--- ${desc}"
   say "    Command: $(q "$@")"
-  if (( DRY )); then say "    (dry run: not done)"; return 0; fi
-  if ! ask_yes "    Do this?"; then say "    Skipped."; SKIPPED=$((SKIPPED + 1)); return 1; fi
+  if (( DRY )); then
+    [[ -n "$PLAN_FILE" ]] && printf '%s\n' "$desc" >>"$PLAN_FILE"
+    say "    (dry run: not done)"; return 0
+  fi
+  if (( ! AUTO )) && ! ask_yes "    Do this?"; then say "    Skipped."; SKIPPED=$((SKIPPED + 1)); return 1; fi
   backup_now
   if "$@"; then
     [[ -n "$undo" ]] && remember_undo "$undo"
@@ -392,6 +447,11 @@ setup_firewalld() {
 
   # Open what should be open, BEFORE moving the tunnel, so AllStar never drops.
   if (( DRY )) && ! fwd_zone_exists "$z"; then
+    if [[ -n "$PLAN_FILE" ]]; then
+      echo "Let AllStar in on the 44Net address (zone ${z})" >>"$PLAN_FILE"
+      if (( USE_ECHOLINK )); then echo "Let EchoLink in on the 44Net address (zone ${z})" >>"$PLAN_FILE"; fi
+      if (( USE_VOTER )); then echo "Let VOTER in on the 44Net address (zone ${z})" >>"$PLAN_FILE"; fi
+    fi
     say ""; say "--- (dry run) the new zone would then get:"
     say "    firewall-cmd --permanent --zone=${z} --add-service=iax2   (or --add-port=${IAX_PORT}/udp)"
     if (( USE_ECHOLINK )); then say "    firewall-cmd --permanent --zone=${z} --add-service=echolink   (or --add-port=5198-5199/udp)"; fi
@@ -742,14 +802,17 @@ esac
 pick_tunnel
 ok "44Net tunnel found: ${WG_IF} ($( [[ $WG_KIND == nm ]] && echo "made by the AllStarLink web page" || echo "made by hand"))"
 DETECTED=$(detect_firewall)
-say "Firewall this node is running now: $(fw_words "$DETECTED")"
 
+if [[ -z "$FW" && "$DETECTED" != none ]]; then
+  # It found the firewall itself. Enter = use it; the list only if you say no.
+  say ""
+  say "${C_OK}This is your firewall: $(fw_words "$DETECTED")${C_END}"
+  if ask_def "Continue with this one? (Enter = yes)" 1; then FW="$DETECTED"; fi
+fi
 if [[ -z "$FW" ]]; then
   say ""
   if [[ "$DETECTED" != none ]]; then
-    # It found the firewall itself: Enter uses it. The list is only for changing it.
-    say "This node uses $(fw_words "$DETECTED"). Just press Enter to use it (recommended)."
-    say "Or, only if you know better, type another number:"
+    say "Which firewall do you want to use instead? Type the number and press Enter."
   else
     say "No firewall is running on this node. Type a number and press Enter."
     say "Not sure? Press Enter: that changes nothing and just tells you what it found."
@@ -759,10 +822,8 @@ if [[ -z "$FW" ]]; then
   say "  3) nftables"
   say "  4) iptables"
   say "  5) none / not sure   (changes nothing, just tells you what it found)"
-  if [[ "$DETECTED" != none ]]; then printf 'Your choice [Enter = %s]: ' "$DETECTED"; else printf 'Your choice [Enter = 5]: '; fi
-  ans=$(read_tty)
-  [[ -z "$ans" && "$DETECTED" != none ]] && ans="$DETECTED"
-  case "$ans" in
+  printf 'Your choice [Enter = 5]: '
+  case "$(read_tty)" in
     1|firewalld) FW=firewalld ;;
     2|ufw) FW=ufw ;;
     3|nftables|nft) FW=nftables ;;
@@ -802,14 +863,52 @@ tailscale_check
 read_ports
 choose_services
 
+run_setup() {
+  case "$FW" in
+    firewalld) setup_firewalld ;;
+    ufw)       setup_ufw ;;
+    nftables|iptables) setup_table "$FW" ;;
+  esac
+}
+
+# First work out the whole list of changes (a dry run in the background: nothing is
+# done), show it in plain words, and ask ONE question.
+PLAN_FILE=$(mktemp)
+plan_changes() { local DRY=1; run_setup; }
+( plan_changes ) >/dev/null || { rm -f "$PLAN_FILE"; exit 1; }   # a safety stop says why
+mapfile -t PLAN < <(grep -v '^Make the changes take effect' "$PLAN_FILE")
+rm -f "$PLAN_FILE"; PLAN_FILE=""
+
 say ""
-say "Each change is shown first and asked about one at a time. Answer y to do it,"
-say "or just press Enter to skip it. Your current settings are backed up before the first change."
-case "$FW" in
-  firewalld) setup_firewalld ;;
-  ufw)       setup_ufw ;;
-  nftables|iptables) setup_table "$FW" ;;
-esac
+if (( ${#PLAN[@]} == 0 )); then
+  say "=== Nothing to change ==="
+  say "Your 44Net address already lets in only what it should."
+  AUTO=1        # nothing will be asked; the lines below just show what was found
+else
+  say "=== What this will change (${#PLAN[@]} change$( (( ${#PLAN[@]} == 1 )) || echo s)) ==="
+  for i in "${!PLAN[@]}"; do say "  $((i + 1)). ${PLAN[$i]}"; done
+  say "Only the 44Net address is affected. Wi-Fi, hotspot, home network and Tailscale stay as"
+  say "they are. Your current settings are backed up first, and --undo takes it all back."
+  if (( DRY )); then
+    say ""
+    say "(A real run asks once: make all of these changes now? The details follow.)"
+  else
+    say ""
+    say "Make all of these changes now?"
+    say "  y      = yes, do them all (recommended)"
+    say "  s      = step by step: show and ask about each one"
+    say "  Enter  = stop, change nothing"
+    printf 'Your answer [y/s/N]: '
+    case "$(read_tty)" in
+      [Yy]|[Yy][Ee][Ss]) AUTO=1 ;;
+      [Ss]) AUTO=0
+            say "Each change is shown first and asked about one at a time. Answer y to do it,"
+            say "or just press Enter to skip it." ;;
+      *) say "Stopped. Nothing changed."; exit 0 ;;
+    esac
+  fi
+fi
+run_setup
 
 say ""
 if (( DRY )); then

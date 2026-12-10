@@ -231,15 +231,19 @@ it. Only AllStar (and EchoLink or VOTER, if you use them) should be open there.
 
 **How it keeps you safe** (people run this on car and portable nodes far from home):
 
-- It **finds your firewall by itself** (firewalld is normal on ASL3) and says which one.
-  Just press **Enter** to use it. You only type a number if you want a different one. If no
-  firewall is running and you are not sure, press Enter: it only tells you what it found,
-  changing nothing.
+- It **finds your firewall by itself** (firewalld is normal on ASL3) and shows it in green:
+  "This is your firewall". Press **Enter** to continue with it. Only if you answer **n** does
+  it show a list to choose another. If no firewall is running and you are not sure, press
+  Enter: it only tells you what it found, changing nothing.
 - If what you typed is not what is really running, it **stops**. It **never turns on** a
   firewall that is off.
 - If you are connected to the node **over the 44Net address itself**, it **stops**, so you
   can't cut yourself off. (Connect over Tailscale or your home network instead.)
-- It **shows each change first** and asks **y/N** for each one. Just pressing Enter skips it.
+- It **shows the whole list of changes first**, in plain words, and asks **once**:
+  **y** = do them all, **s** = step by step (asks about each one), **Enter** = stop and change
+  nothing.
+- EchoLink and VOTER: it only asks when what is open now does not match what your node
+  uses. Enter keeps it the way it is now.
 - It **backs up** your firewall settings before the first change, to
   `/var/backups/asl3-44net-firewall/`.
 - It **only adds**. It never wipes or replaces your own rules.
@@ -252,10 +256,11 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`d09df18419dde72eee63d7226580cf397bcc8861d89ed493caedee2feef31337`
+`450870fe74e093007afa7d0af1f51b81d0185592244e3755641fd7e18cd13260`
 If it does not match, stop here.
 
-**2.** If you like what it showed, run it for real. Answer **y** to each change you want:
+**2.** If you like what it showed, run it for real. Press **Enter** to keep your firewall,
+then answer **y** to make all the changes it lists:
 
 ```
 sudo bash firewall-44net.sh

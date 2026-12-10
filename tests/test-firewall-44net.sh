@@ -107,7 +107,10 @@ stop_ns
 # ---------- iptables (with a user rule that must survive) ----------
 setup_ns
 ip netns exec node iptables -A INPUT -p tcp --dport 9999 -j ACCEPT    # the user's own rule
-o=$(printf '4\nn\nn\ny\ny\ny\n' | run); echo "$o" | tail -3
+o=$(printf 'y\nn\nn\ny\n' | run); echo "$o" | tail -3
+grep -q "What this will change" <<<"$o" && grep -q "Make all of these changes now?" <<<"$o" && pass "iptables: shows the list and asks once" || fail "no list / one question: $o"
+[[ $(grep -c "Do this?" <<<"$o") == 0 ]] && pass "iptables: no question per change after y" || fail "still asks per change"
+
 check_tunnel_filtered iptables closed
 ip netns exec node iptables -C INPUT -p tcp --dport 9999 -j ACCEPT && pass "iptables: user's own rule kept" || fail "user rule lost"
 [[ "$(ip netns exec node iptables -S INPUT | sed -n 2p)" == "-A INPUT -i wg0 -j ASL3_44NET" ]] && pass "iptables: jump is first in INPUT" || fail "jump not first"
@@ -120,21 +123,32 @@ stop_ns
 # ---------- mismatch and none ----------
 setup_ns
 ip netns exec node iptables -A INPUT -p tcp --dport 9999 -j ACCEPT
-o=$(printf '3\n' | run)
+o=$(printf 'n\n3\n' | run)
 grep -q "Two firewalls fight" <<<"$o" && pass "chose nftables while iptables runs: stops" || fail "mismatch: $o"
-o=$(printf '5\n' | run)
+o=$(printf 'n\n5\n' | run)
 grep -q "Nothing changed" <<<"$o" && pass "none/unsure changes nothing" || fail "none: $o"
-o=$(printf '2\n' | run)
+o=$(printf 'n\n2\n' | run)
 grep -qE "Two firewalls|not running" <<<"$o" && pass "chose ufw while ufw is off: stops (never turns ufw on)" || fail "ufw off: $o"
 # It finds the firewall itself: just pressing Enter uses the one that is running.
 o=$( { echo; echo n; echo n; yes y; } | run --dry-run)
-grep -q "This node uses iptables. Just press Enter to use it" <<<"$o" && pass "detected firewall offered as the Enter choice" || fail "no Enter offer: $o"
+grep -q "This is your firewall: iptables" <<<"$o" && pass "detected firewall offered as the Enter choice" || fail "no Enter offer: $o"
 grep -q "Firewall: iptables\|=== Firewall\|DRY RUN finished" <<<"$o" && ! grep -q "Nothing changed. This node" <<<"$o" && pass "Enter uses the detected firewall (iptables)" || fail "Enter did not use iptables: $o"
 grep -q "DRY RUN finished" <<<"$o" && pass "Enter + dry run finishes, changes nothing" || fail "Enter dry run: $o"
 stop_ns
 setup_ns
 o=$(printf '\n' | run)
 grep -q "No firewall is running on this node" <<<"$o" && grep -q "Nothing changed" <<<"$o" && pass "no firewall: Enter changes nothing" || fail "no firewall Enter: $o"
+stop_ns
+
+# ---------- one question: Enter stops, s goes step by step ----------
+setup_ns
+ip netns exec node iptables -A INPUT -p tcp --dport 9999 -j ACCEPT
+o=$(printf 'y\nn\nn\n\n' | run)
+grep -q "Stopped. Nothing changed." <<<"$o" && ! ip netns exec node iptables -S | grep -q ASL3 && pass "Enter at the one question changes nothing" || fail "Enter at one question: $o"
+o=$(printf 'y\nn\nn\ns\ny\ny\ny\n' | run)
+[[ $(grep -c "Do this?" <<<"$o") == 3 ]] && pass "s = step by step: asks about each of the 3 changes" || fail "step by step: $o"
+check_tunnel_filtered "iptables step by step" closed
+printf 'y\n' | run --undo >/dev/null
 stop_ns
 
 # ---------- lockout guard: someone connected over the 44Net address ----------
@@ -158,10 +172,10 @@ if command -v ufw >/dev/null; then
   ip netns exec node ufw allow 22/tcp >/dev/null              # the user's own rule
   ip netns exec node ufw --force enable >/dev/null
   check_all_open "ufw before"
-  o=$(printf '2\ny\nn\ny\ny\ny\n' | run); echo "$o" | tail -12
+  o=$(printf 'y\ny\nn\ny\n' | run); echo "$o" | tail -12
   check_tunnel_filtered ufw open
   ip netns exec node ufw status | grep -q "^22/tcp" && pass "ufw: user's own rule kept" || fail "ufw user rule lost"
-  o=$(printf '2\n' | run)
+  o=$(printf 'y\n' | run)
   grep -q "not mixing" <<<"$o" && pass "ufw: second run refuses to stack rules" || fail "ufw second run: $o"
   printf 'y\n' | run --undo | tail -3
   ip netns exec node ufw show added | grep -q "on wg0" && fail "ufw undo left rules" || pass "ufw undo removed its rules"
@@ -170,7 +184,7 @@ if command -v ufw >/dev/null; then
   # empty ufw list (only default deny): rules must be appended in order
   ip netns exec node ufw --force reset >/dev/null 2>&1
   ip netns exec node ufw default deny incoming >/dev/null; ip netns exec node ufw --force enable >/dev/null
-  o=$(printf '2\nn\nn\ny\ny\n' | run)
+  o=$(printf 'y\nn\nn\ny\n' | run)
   expect open "ufw (empty list): AllStar over 44Net" udp 44.0.0.2 4569
   expect closed "ufw (empty list): SSH over 44Net" tcp 44.0.0.2 22
   printf 'y\n' | run --undo >/dev/null
@@ -218,6 +232,8 @@ mv /tmp/wg0.conf.saved /etc/wireguard/wg0.conf
 # ---------- firewalld (needs firewalld installed and a system D-Bus running) ----------
 if command -v firewalld >/dev/null && [[ -S /run/dbus/system_bus_socket ]]; then
   cp -a /etc/firewalld /tmp/firewalld-saved
+  # This node "uses" EchoLink (so the script offers it); VOTER is not used.
+  MODS_MADE=0; [[ -e /etc/asterisk/modules.conf ]] || { mkdir -p /etc/asterisk; echo 'load => chan_echolink.so' >/etc/asterisk/modules.conf; MODS_MADE=1; }
   fwc() { ip netns exec node firewall-cmd "$@"; }
   start_fwd() {
     ip netns exec node firewalld --nofork --nopid >/dev/null 2>&1 &
@@ -239,10 +255,10 @@ if command -v firewalld >/dev/null && [[ -S /run/dbus/system_bus_socket ]]; then
   # A: no ASL3 service files (ports used), tunnel sits in the shared allstarlink zone
   setup_ns; asl3_like nosvc '<interface name="wg0"/>'; start_fwd
   check_all_open "firewalld A before"
-  o=$( { echo 1; echo y; echo n; yes y; } | run --dry-run)
+  o=$( { echo y; yes y; } | run --dry-run)
   grep -q "DRY RUN finished" <<<"$o" && pass "firewalld dry run finishes" || fail "firewalld dry run: $o"
   fwc --permanent --get-zones | grep -q 44NetConnect && fail "firewalld dry run changed something" || pass "firewalld dry run changed nothing"
-  o=$( { echo 1; echo y; echo n; yes y; } | run); echo "$o" | sed -n '/=== Firewall: firewalld/,$p' | head -60
+  o=$( { echo y; yes y; } | run); echo "$o" | sed -n '/=== Firewall: firewalld/,$p' | head -60
   check_tunnel_filtered "firewalld A" open
   [[ "$(fwc --get-zone-of-interface=lan0)" == allstarlink ]] && pass "firewalld A: home network still in allstarlink" || fail "lan0 moved"
   fwc --permanent --zone=allstarlink --list-services | grep -qw ssh && pass "firewalld A: allstarlink zone not changed" || fail "allstarlink changed"
@@ -258,7 +274,7 @@ if command -v firewalld >/dev/null && [[ -S /run/dbus/system_bus_socket ]]; then
   printf '<?xml version="1.0" encoding="utf-8"?>\n<zone><short>44NetConnect</short><service name="iax2"/><service name="echolink"/><service name="ssh"/><port protocol="tcp" port="5038"/><interface name="wg0"/></zone>\n' >/etc/firewalld/zones/44NetConnect.xml
   start_fwd
   expect open "firewalld B before: SSH over 44Net" tcp 44.0.0.2 22
-  o=$( { echo 1; echo y; echo n; yes y; } | run); echo "$o" | sed -n '/=== Firewall: firewalld/,$p' | head -40
+  o=$( { echo y; yes y; } | run); echo "$o" | sed -n '/=== Firewall: firewalld/,$p' | head -40; grep -q 'What this will change' <<<"$o" && [[ $(grep -c 'Do this?' <<<"$o") == 0 ]] && pass 'firewalld B: one list, one question' || fail 'firewalld B: one question'
   check_tunnel_filtered "firewalld B" open
   fwc --permanent --zone=44NetConnect --list-services | grep -qw iax2 && pass "firewalld B: uses ASL3 service name iax2" || fail "B: iax2 service missing"
   printf 'y\n' | run --undo | tail -3
@@ -269,11 +285,12 @@ if command -v firewalld >/dev/null && [[ -S /run/dbus/system_bus_socket ]]; then
   # C: only skipping (Enter to every step) must change nothing
   setup_ns; asl3_like svc '<interface name="wg0"/>'; start_fwd
   before=$(fwc --permanent --list-all-zones | md5sum)
-  { echo 1; echo n; echo n; yes n; } | run >/dev/null
+  { echo y; yes n; } | run >/dev/null
   [[ "$(fwc --permanent --list-all-zones | md5sum)" == "$before" ]] && pass "firewalld C: answering no to every step changes nothing" || fail "C changed things"
   stop_fwd; stop_ns
 
   rm -rf /etc/firewalld; mv /tmp/firewalld-saved /etc/firewalld
+  (( MODS_MADE )) && rm -f /etc/asterisk/modules.conf
 fi
 
 rm -rf "$STUBS" "$FAKESD"
