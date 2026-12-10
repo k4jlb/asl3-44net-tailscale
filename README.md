@@ -36,7 +36,10 @@ sudo wg show
 `latest handshake` less than 3 minutes ago.
 
 **No 44Net yet?** Set it up first with [docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md).
-Do it at the node or on your home network, not over Tailscale.
+
+> [!WARNING]
+> **Set up 44Net at the node or on your home network, not over Tailscale.** Turning 44Net on
+> can drop a Tailscale session until Step 3 is done.
 
 ---
 
@@ -50,8 +53,10 @@ tailscale status
 
 **Good:** your node is listed with a 100.x address. Then skip to Step 3.
 
-**It says "command not found"?** Install it. Do this at the node, or over SSH from your home
-network (not over Tailscale). Paste each box, one at a time.
+**It says "command not found"?** Install it. Paste each box, one at a time.
+
+> [!WARNING]
+> **Do this at the node, or over SSH from your home network, not over Tailscale.**
 
 Install (the official installer from tailscale.com):
 
@@ -101,24 +106,32 @@ If 44Net or Tailscale is missing, it stops and changes nothing. Go back to Step 
 sudo reboot
 ```
 
-**Log back in** (over Tailscale is fine), **wait 3 minutes**, then check:
+> [!WARNING]
+> **⏳ Log back in** (over Tailscale is fine) and **wait 3 minutes** before you check.
+> Too soon, and you may see problems that go away on their own.
 
-```
-sudo bash setup-44net-tailscale.sh --check
-```
-
-**Good:** every line says **OK**. **NOTE** is only information. A **WARN** under Firewall means
-your public 44Net address is open more than it needs to be: see Step 4.
+> [!TIP]
+> **Then check: copy this one line.**
+>
+> ```
+> sudo bash setup-44net-tailscale.sh --check
+> ```
+>
+> **Good:** every line says **OK**. **NOTE** is only information. A **WARN** under Firewall
+> means your public 44Net address is open more than it needs to be: see Step 4.
 
 ---
 
 ## Step 4 (optional): firewall for your 44Net address
 
-**This is a separate script**, `firewall-44net.sh`. You do not have to use it. Use it if you
-want only AllStar (and EchoLink or VOTER, if you use them) open on your public 44Net address.
-It does not touch Tailscale, your home network, Wi-Fi or the phone hotspot.
-
-Do it after Step 3 works, the same day (your 44Net address is public).
+> [!WARNING]
+> **Optional firewall.** This is a separate script, `firewall-44net.sh`. You do not have to use
+> it. Use it if you want only AllStar (and EchoLink or VOTER, if you use them) open on your
+> public 44Net address. It does not touch Tailscale, your home network, Wi-Fi or the phone
+> hotspot.
+>
+> **Do this only after Step 3 works and you have rebooted and checked.** Do it the same day:
+> your 44Net address is public from the moment 44Net is on.
 
 > [!TIP]
 > **Firewall: copy this one line.** It downloads the firewall script and shows what it
@@ -161,26 +174,27 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 ## Step 5: Test your node (Check Node)
 
 > [!TIP]
-> **Test your node: copy this one line.** It only looks and **changes nothing.** Works on
-> any AllStar node, with or without 44Net or Tailscale. **Wait 3 minutes** after a reboot or
-> power-up first.
+> ## ✅ Test your node: copy this one line
+>
+> It only looks and **changes nothing.** Works on any AllStar node, with or without 44Net or
+> Tailscale. **Wait 3 minutes** after a reboot or power-up first.
 >
 > ```
 > cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/check-node.sh && sudo bash check-node.sh
 > ```
-
-**Reading the result** (in color on your screen):
-
-- 🟢 **OK**: good.
-- 🟡 **NOTE**: information only. Nothing to fix.
-- 🔴 **PROBLEM**: something to look at. The **FIX** line right under it says what to do.
-
-When everything is fine, the last line is green:
-**AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems.**
-If anything is wrong, the last line is red and says how many problems it found.
-
-A red **NEWER VERSION** line at the top only means GitHub has a newer script. It is not a
-problem with your node. To update, paste the Step 3 line again.
+>
+> **Reading the result** (in color on your screen):
+>
+> - 🟢 **OK**: good.
+> - 🟡 **NOTE**: information only. Nothing to fix.
+> - 🔴 **PROBLEM**: something to look at. The **FIX** line right under it says what to do.
+>
+> When everything is fine, the last line is green:
+> **AllStar, 44Net and Tailscale check out: 44Net and Tailscale are working together with no problems.**
+> If anything is wrong, the last line is red and says how many problems it found.
+>
+> A red **NEWER VERSION** line at the top only means GitHub has a newer script. It is not a
+> problem with your node. To update, paste the Step 3 line again.
 
 ---
 
@@ -212,9 +226,12 @@ bash setup-44net-tailscale.sh --version
 
 If the script is no longer in your home folder, download it again first:
 
-```
-cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
-```
+> [!TIP]
+> **Copy this one line.**
+>
+> ```
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
+> ```
 
 ---
 
