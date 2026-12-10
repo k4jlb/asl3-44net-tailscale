@@ -132,7 +132,7 @@ sha256sum check-node.sh
 The check changes nothing, so there is nothing to undo.
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only if you want to delete the downloaded check file:
+> **🛑 DO NOT RUN NOW. Only if you want to delete the downloaded check file:**
 >
 > ```
 > rm ~/check-node.sh

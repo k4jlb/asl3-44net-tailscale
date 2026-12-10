@@ -94,7 +94,7 @@ sudo firewall-cmd --zone=44NetConnect --list-all
 ### To take it back out
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only if you want to undo the steps above. Paste these one at a time:
+> **🛑 DO NOT RUN NOW. Only if you want to undo the steps above. Paste these one at a time:**
 >
 > ```
 > sudo firewall-cmd --permanent --zone=44NetConnect --remove-interface=wg0
