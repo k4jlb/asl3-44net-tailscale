@@ -110,24 +110,26 @@ sudo reboot
 > **⏳ Log back in** (over Tailscale is fine) and **wait 3 minutes** before you check.
 > Too soon, and you may see problems that go away on their own.
 
-Then check:
-
-```
-sudo bash setup-44net-tailscale.sh --check
-```
-
-**Good:** every line says **OK**. **NOTE** is only information. A **WARN** under Firewall means
-your public 44Net address is open more than it needs to be: see Step 4.
+> [!TIP]
+> **Then check: copy this one line.**
+>
+> ```
+> sudo bash setup-44net-tailscale.sh --check
+> ```
+>
+> **Good:** every line says **OK**. **NOTE** is only information. A **WARN** under Firewall
+> means your public 44Net address is open more than it needs to be: see Step 4.
 
 ---
 
 ## Step 4 (optional): firewall for your 44Net address
 
-**This is a separate script**, `firewall-44net.sh`. You do not have to use it. Use it if you
-want only AllStar (and EchoLink or VOTER, if you use them) open on your public 44Net address.
-It does not touch Tailscale, your home network, Wi-Fi or the phone hotspot.
-
 > [!WARNING]
+> **Optional firewall.** This is a separate script, `firewall-44net.sh`. You do not have to use
+> it. Use it if you want only AllStar (and EchoLink or VOTER, if you use them) open on your
+> public 44Net address. It does not touch Tailscale, your home network, Wi-Fi or the phone
+> hotspot.
+>
 > **Do this only after Step 3 works and you have rebooted and checked.** Do it the same day:
 > your 44Net address is public from the moment 44Net is on.
 
