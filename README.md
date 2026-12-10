@@ -8,9 +8,10 @@ Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address)
 including a car node on a phone hotspot. Without it, 44Net can grab Tailscale's traffic and you
 lose Tailscale, SSH, Cockpit or Node Control after a reboot.
 
-> **⚠️ Back up your SD card / SSD first.** Provided as is, with no warranty; use at your own risk.
+> [!WARNING]
+> **⚠️ Back up your SD card / SSD first. Provided as is, with no warranty; use at your own risk.
 > Tested on real Raspberry Pi 5 ASL3 nodes, including a car node on an iPhone hotspot.
-> Please report any problems on this page (Issues).
+> Please report any problems on this page (Issues).**
 
 ## The steps
 
