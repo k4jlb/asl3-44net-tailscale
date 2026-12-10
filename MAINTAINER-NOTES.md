@@ -42,6 +42,12 @@ Do these every time `setup-44net-tailscale.sh` changes.
    sudo bash tests/test-setup-upgrade.sh
    ```
 
+   And the firewall question at the end of setup (no root needed):
+
+   ```
+   bash tests/test-firewall-offer.sh
+   ```
+
 8. LAST: change `VERSION` to the new number (digits and dots only, one line, for example `1.0.1`).
 
 Never put a node number, call sign, key, password or address of your own in any of these files.

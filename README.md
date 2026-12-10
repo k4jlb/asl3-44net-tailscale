@@ -1,7 +1,7 @@
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
-Version 2.2.0. Maintained by K4JLB.
+Version 2.3.0. Maintained by K4JLB.
 
 Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address) and
 **Tailscale** (your private remote access) work side by side on an AllStarLink 3 (ASL3) node,
@@ -96,12 +96,20 @@ Then paste the `tailscale status` box above again.
 > ```
 
 It prints a fingerprint (a long line of letters and numbers). It should be exactly:
-`8150c8efafdf92b82c4a5dc603e072f70ceb9f5c039ad344621c9802772aad7c`
+`07923e028a6edec7571555277641a62209dbe760bb225bbd5f87d165d77f8f8e`
 
 Then it shows what it will change and asks **Continue? [y/N]**. Type **y** to go on
 (or **n** if the fingerprint did not match).
 
 If 44Net or Tailscale is missing, it stops and changes nothing. Go back to Step 1 or 2.
+
+**At the very end it asks one more question, in green:**
+*Also set up the optional firewall for your 44Net address now? (y/N)*
+
+- **Enter** (or **n**) = no. It prints the Step 4 line for later. This is the usual choice:
+  reboot and check first, then do Step 4.
+- **y** = it downloads the separate firewall script (Step 4), shows its fingerprint, and runs
+  it. The firewall script shows its list of changes and asks before it changes anything.
 
 **Reboot:**
 
@@ -137,6 +145,9 @@ sudo reboot
 >
 > **Do this only after Step 3 works and you have rebooted and checked.** Do it the same day:
 > your 44Net address is public from the moment 44Net is on.
+>
+> (Already said **y** to the firewall question at the end of Step 3? Then this step is done.
+> Run Step 5 to see the result.)
 
 > [!TIP]
 > **Firewall: copy this one line.** It downloads the firewall script and shows what it
