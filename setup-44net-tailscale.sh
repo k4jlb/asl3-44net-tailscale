@@ -20,8 +20,9 @@
 #     tunnel named wg44net, in firewall zone 44NetConnect
 #
 # It does NOT set up or change any firewall. The routing fix works with any
-# firewall or none. Your 44Net address is public, so do set up a firewall
-# yourself: see docs/FIREWALL.md (optional examples).
+# firewall or none. Your 44Net address is public, so at the very end it offers
+# (asks y/N, default No) to download and run the SEPARATE, optional firewall
+# script, firewall-44net.sh (README step 4). Not asked with -y or when piped.
 #
 # Safe to run more than once. It never restarts WireGuard or Tailscale, so an
 # SSH session over Tailscale is not cut. Changes that need a restart take
@@ -29,7 +30,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="2.2.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="2.3.0"   # keep in step with the VERSION file
 umask 077   # the tunnel's .conf file and its backups hold the private key
 
 WG_DIR="/etc/wireguard"
@@ -288,6 +289,61 @@ firewall_advice() {
   say "  Cockpit 9090, AllStar UDP 4569, Node Control 5038."
   say "To see what is open: sudo bash $0 --check (section 4)."
   say "Examples (optional, you run them yourself): docs/FIREWALL.md on the GitHub page."
+}
+
+# At the very end of a setup run: offer the SEPARATE, optional firewall script
+# (firewall-44net.sh, README step 4). This script itself still never changes the
+# firewall. Asked only on a real keyboard (not with -y, not when piped), default No.
+FW_URL="https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/firewall-44net.sh"
+firewall_oneliner() {
+  say "Later, if you want it: README step 4 on the GitHub page. Copy this one line:"
+  say ""
+  say "cd ~ && curl -fLO ${FW_URL} && sha256sum firewall-44net.sh && sudo bash firewall-44net.sh --dry-run"
+  say ""
+}
+offer_firewall() {
+  local assume_yes="$1" ans="" g="" y="" n=""
+  if [[ -t 1 ]]; then g=$'\e[1;32m'; y=$'\e[1;33m'; n=$'\e[0m'; fi
+  say ""
+  say "=== Optional: firewall for your 44Net address (README step 4) ==="
+  if [[ -s "/var/lib/asl3-44net-firewall/undo-commands" ]]; then
+    say "The firewall script has already been run on this node. To see what is open now"
+    say "(looks only, changes nothing):"
+    say ""
+    say "sudo bash firewall-44net.sh --check"
+    say ""
+    return 0
+  fi
+  if [[ "$assume_yes" == "1" || ! -t 0 || ! -t 1 ]]; then
+    firewall_oneliner; return 0
+  fi
+  read -r -p "${g}Also set up the optional firewall for your 44Net address now? (y/N) ${n}" ans || true
+  if [[ ! "$ans" =~ ^[Yy] ]]; then
+    say "OK, no firewall changes."
+    firewall_oneliner; return 0
+  fi
+  # Download next to this script (your home folder if you used the README line),
+  # owned by you, so the README's own commands can use or replace it later.
+  local dir fw
+  dir=$(cd "$(dirname "$0")" 2>/dev/null && pwd) || dir="$PWD"
+  fw="${dir}/firewall-44net.sh"
+  have curl || { say "curl is missing, so the firewall script cannot be downloaded."; firewall_oneliner; return 0; }
+  say "Downloading the firewall script (a separate script, firewall-44net.sh) ..."
+  if ! curl -fsSL -o "${fw}.part" "$FW_URL"; then
+    rm -f "${fw}.part"
+    say "Could not download it (no internet?). Nothing changed."
+    firewall_oneliner; return 0
+  fi
+  mv -f "${fw}.part" "$fw"
+  chmod 644 "$fw"
+  [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != root ]] && chown "${SUDO_USER}:" "$fw" 2>/dev/null || true
+  say "Its fingerprint (compare it with README step 4 on the GitHub page):"
+  sha256sum "$fw" | awk '{print "  " $1}'
+  say "${y}The firewall script now shows the whole list of changes first and asks once:${n}"
+  say "${y}y = do them all, s = step by step, Enter = stop and change nothing.${n}"
+  say ""
+  bash "$fw" || say "The firewall script stopped (see above). The 44Net + Tailscale setup is still done."
+  return 0
 }
 
 # Remember one fact for --undo, only the first time (so a re-run never loses the original).
@@ -1078,6 +1134,7 @@ EOF
   say "To undo:  sudo bash $0 --undo"
   say ""
   firewall_advice
+  offer_firewall "$assume_yes"
 }
 
 ACTION="setup"; ASSUME_YES=0

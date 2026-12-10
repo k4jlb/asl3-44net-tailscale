@@ -3,6 +3,20 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-10 (2.3.0: offers the optional firewall at the end)
+- **setup-44net-tailscale.sh 2.3.0:** at the very end of a setup run it asks one question, in
+  green: "Also set up the optional firewall for your 44Net address now? (y/N)".
+  - **Enter / n (default):** nothing more happens; it prints the README step 4 one-liner.
+  - **y:** it downloads the separate `firewall-44net.sh` next to the setup script, shows its
+    fingerprint, and runs it. The firewall script shows its list and asks before any change.
+    If it stops or the download fails, the setup is still done.
+  - Not asked with `-y`, when the input is not a keyboard, or when the firewall script was
+    already run on this node (then it points to `firewall-44net.sh --check`).
+  - Never asked on `--check`, `--undo` or `--version`.
+  - The setup script itself still never changes the firewall.
+  Tests: new tests/test-firewall-offer.sh (34/34); upgrade/fresh tests 196/196.
+- `firewall-44net.sh` and `check-node.sh` unchanged.
+
 ## 2026-12-10 (firewall-44net.sh 1.2.0: one question instead of many; README: install Tailscale)
 - **firewall-44net.sh 1.2.0: far fewer questions.** Feedback from a real run, where it took
   about ten "y" answers:

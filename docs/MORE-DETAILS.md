@@ -9,7 +9,7 @@ Extra reading. You do not need any of this to install: the [README](../README.md
 - made **by hand** (the older way), usually named `wg0`, sometimes `44net` or another name
 - made by the **AllStarLink web page** (its 44Net Connect page), named `wg44net`
 
-**It does not set up or change your firewall.** That is the separate Step 4.
+**It does not set up or change your firewall.** That is the separate Step 4. At the very end it asks (y/N, Enter = no) whether to download and run that separate firewall script now.
 
 - **Tailscale always wins:** Tailscale traffic never gets pulled into the 44Net tunnel
   (it uses its own routing table, 52), and Tailscale keeps working even if 44Net is down.
