@@ -192,11 +192,13 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > [!TIP]
 > ## ✅ Step 5: Test your node (Check Node)
 >
+> **Check Node now has its own page:** https://github.com/k4jlb/asl3-check-node
+>
 > **Copy this one line.** It only looks and **changes nothing.** Works on any AllStar node, with or without 44Net or
 > Tailscale. **Wait 3 minutes** after a reboot or power-up first.
 >
 > ```
-> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/check-node.sh && sudo bash check-node.sh
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-check-node/main/check-node.sh && sha256sum check-node.sh && sudo bash check-node.sh
 > ```
 >
 > **Reading the result** (in color on your screen):
@@ -210,7 +212,10 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > If anything is wrong, the last line is red and says how many problems it found.
 >
 > A red **NEWER VERSION** line at the top only means GitHub has a newer script. It is not a
-> problem with your node. To update, paste the Step 3 line again.
+> problem with your node. The line tells you what to paste to update.
+>
+> The fingerprint and more about Check Node are on [its own page](https://github.com/k4jlb/asl3-check-node).
+> (The old `check-node.sh` on this page still works, but new versions come out there.)
 
 ---
 
@@ -279,3 +284,4 @@ Undo by hand and backups: [ROLLBACK.md](ROLLBACK.md). Version history: [CHANGELO
 
 - [StumpyWare (Connect Lookup)](https://github.com/k4jlb/stumpyware): a live web page that shows who is connected to your AllStarLink node, now and in the last 24 hours.
 - [ASL3 Net Logger](https://github.com/k4jlb/asl3-net-logger): logs AllStar, EchoLink and RF check-ins while you run a net, then prints the roster.
+- [ASL3 Check Node](https://github.com/k4jlb/asl3-check-node): one line that checks your AllStar node (and 44Net and Tailscale, if you have them) and changes nothing.
