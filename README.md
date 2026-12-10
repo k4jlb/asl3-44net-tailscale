@@ -212,9 +212,12 @@ bash setup-44net-tailscale.sh --version
 
 If the script is no longer in your home folder, download it again first:
 
-```
-cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
-```
+> [!TIP]
+> **Copy this one line.**
+>
+> ```
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
+> ```
 
 ---
 

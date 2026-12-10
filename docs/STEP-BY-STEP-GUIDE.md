@@ -78,9 +78,12 @@ paste the WireGuard settings from the 44Net portal, and start the tunnel. It is 
 ## Step 4: Run the 44Net + Tailscale Setup Script (README Step 3)
 Now that both 44Net and Tailscale work, run the setup script. It keeps the two from getting in each other's way, also on a phone hotspot. Paste this one line:
 
-```bash
-cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
-```
+> [!TIP]
+> **Copy this one line.**
+>
+> ```bash
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
+> ```
 
 It prints the script's fingerprint (compare it with the one in the README), tells you which 44Net tunnel it found, shows what it will change, and asks before doing anything. It does not restart WireGuard or Tailscale. Reboot when convenient:
 ```bash
