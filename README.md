@@ -36,7 +36,10 @@ sudo wg show
 `latest handshake` less than 3 minutes ago.
 
 **No 44Net yet?** Set it up first with [docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md).
-Do it at the node or on your home network, not over Tailscale.
+
+> [!WARNING]
+> **Set up 44Net at the node or on your home network, not over Tailscale.** Turning 44Net on
+> can drop a Tailscale session until Step 3 is done.
 
 ---
 
@@ -50,8 +53,10 @@ tailscale status
 
 **Good:** your node is listed with a 100.x address. Then skip to Step 3.
 
-**It says "command not found"?** Install it. Do this at the node, or over SSH from your home
-network (not over Tailscale). Paste each box, one at a time.
+**It says "command not found"?** Install it. Paste each box, one at a time.
+
+> [!WARNING]
+> **Do this at the node, or over SSH from your home network, not over Tailscale.**
 
 Install (the official installer from tailscale.com):
 
@@ -101,7 +106,11 @@ If 44Net or Tailscale is missing, it stops and changes nothing. Go back to Step 
 sudo reboot
 ```
 
-**Log back in** (over Tailscale is fine), **wait 3 minutes**, then check:
+> [!WARNING]
+> **⏳ Log back in** (over Tailscale is fine) and **wait 3 minutes** before you check.
+> Too soon, and you may see problems that go away on their own.
+
+Then check:
 
 ```
 sudo bash setup-44net-tailscale.sh --check
@@ -118,7 +127,9 @@ your public 44Net address is open more than it needs to be: see Step 4.
 want only AllStar (and EchoLink or VOTER, if you use them) open on your public 44Net address.
 It does not touch Tailscale, your home network, Wi-Fi or the phone hotspot.
 
-Do it after Step 3 works, the same day (your 44Net address is public).
+> [!WARNING]
+> **Do this only after Step 3 works and you have rebooted and checked.** Do it the same day:
+> your 44Net address is public from the moment 44Net is on.
 
 > [!TIP]
 > **Firewall: copy this one line.** It downloads the firewall script and shows what it
