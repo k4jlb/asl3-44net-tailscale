@@ -23,6 +23,8 @@ Do them in this order. Each step is short.
 4. [Firewall script](#step-4-optional-firewall-for-your-44net-address) (optional, one line)
 5. [Test your node](#step-5-test-your-node-check-node) (last step, one line; also any time later)
 
+Already set up? See [What is new and how to update](#what-is-new-and-how-to-update).
+
 ---
 
 ## Step 1: Check that 44Net works
@@ -219,14 +221,41 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 
 ---
 
+<a name="what-is-new-and-how-to-update"></a>
 <a name="update-undo-version"></a>
 
-> [!CAUTION]
-> ## Update, undo, version
+> [!TIP]
+> ## What is new and how to update
 >
-> **Update:** paste the [Step 3](#step-3-run-the-setup-script-one-line) line again. It is safe
-> over any older version or a node set up by hand: it adds nothing twice and leaves your
-> firewall alone.
+> **What is new in 2.3.0:**
+>
+> - At the very end, the setup script asks if you also want the optional firewall (Step 4)
+>   now. Enter = no.
+> - The page is now simple numbered steps, with colored boxes.
+>
+> Earlier: 2.2.0 is safe over any older version or a node set up by hand. 2.1.0 added the
+> clock helper that sets the clock right after power-up. Full list:
+> [CHANGELOG.md](CHANGELOG.md).
+>
+> **To update: copy this one line** (the same as Step 3). It is safe over any older version
+> or a node set up by hand: it adds nothing twice and leaves your firewall alone.
+>
+> ```
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
+> ```
+>
+> Then reboot, wait 3 minutes, and run [Step 5: Test your node](#step-5-test-your-node-check-node).
+>
+> **See the version you have:**
+>
+> ```
+> bash setup-44net-tailscale.sh --version
+> ```
+
+<a name="undo"></a>
+
+> [!CAUTION]
+> ## Undo (DO NOT RUN NOW)
 >
 > **🛑 DO NOT RUN NOW. Undo everything the setup script did, only if you want to undo.
 > Paste these one at a time:**
@@ -239,19 +268,14 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > sudo reboot
 > ```
 >
-> (The firewall script has its own undo, in Step 4.)
->
-> **See the version:**
->
-> ```
-> bash setup-44net-tailscale.sh --version
-> ```
->
 > If the script is no longer in your home folder, download it again first:
 >
 > ```
 > cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh
 > ```
+>
+> (The firewall script has its own undo, in Step 4. Undo by hand and backups:
+> [ROLLBACK.md](ROLLBACK.md).)
 
 ---
 

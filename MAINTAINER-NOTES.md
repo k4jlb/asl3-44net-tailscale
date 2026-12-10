@@ -27,6 +27,8 @@ Do these every time `setup-44net-tailscale.sh` changes.
    ```
 
 5. In `CHANGELOG.md`, add a dated entry at the top saying what changed.
+   Also update the short "What is new" list in the README's green "What is new and how to
+   update" section (Check Node's NEWER VERSION line links there).
 6. Check GitHub really serves the new file (the part after `?` skips GitHub's held copy).
    The line it prints must equal the fingerprint in README.md:
 
