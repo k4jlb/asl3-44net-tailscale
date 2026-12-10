@@ -126,6 +126,15 @@ o=$(printf '5\n' | run)
 grep -q "Nothing changed" <<<"$o" && pass "none/unsure changes nothing" || fail "none: $o"
 o=$(printf '2\n' | run)
 grep -qE "Two firewalls|not running" <<<"$o" && pass "chose ufw while ufw is off: stops (never turns ufw on)" || fail "ufw off: $o"
+# It finds the firewall itself: just pressing Enter uses the one that is running.
+o=$( { echo; echo n; echo n; yes y; } | run --dry-run)
+grep -q "This node uses iptables. Just press Enter to use it" <<<"$o" && pass "detected firewall offered as the Enter choice" || fail "no Enter offer: $o"
+grep -q "Firewall: iptables\|=== Firewall\|DRY RUN finished" <<<"$o" && ! grep -q "Nothing changed. This node" <<<"$o" && pass "Enter uses the detected firewall (iptables)" || fail "Enter did not use iptables: $o"
+grep -q "DRY RUN finished" <<<"$o" && pass "Enter + dry run finishes, changes nothing" || fail "Enter dry run: $o"
+stop_ns
+setup_ns
+o=$(printf '\n' | run)
+grep -q "No firewall is running on this node" <<<"$o" && grep -q "Nothing changed" <<<"$o" && pass "no firewall: Enter changes nothing" || fail "no firewall Enter: $o"
 stop_ns
 
 # ---------- lockout guard: someone connected over the 44Net address ----------

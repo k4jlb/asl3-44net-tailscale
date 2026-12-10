@@ -32,7 +32,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.0.0"
+SCRIPT_VERSION="1.1.0"
 umask 077
 
 STATE_DIR="/var/lib/asl3-44net-firewall"
@@ -746,14 +746,23 @@ say "Firewall this node is running now: $(fw_words "$DETECTED")"
 
 if [[ -z "$FW" ]]; then
   say ""
-  say "Which firewall does this node use? Type the number and press Enter."
+  if [[ "$DETECTED" != none ]]; then
+    # It found the firewall itself: Enter uses it. The list is only for changing it.
+    say "This node uses $(fw_words "$DETECTED"). Just press Enter to use it (recommended)."
+    say "Or, only if you know better, type another number:"
+  else
+    say "No firewall is running on this node. Type a number and press Enter."
+    say "Not sure? Press Enter: that changes nothing and just tells you what it found."
+  fi
   say "  1) firewalld   (normal on ASL3)"
   say "  2) ufw"
   say "  3) nftables"
   say "  4) iptables"
   say "  5) none / not sure   (changes nothing, just tells you what it found)"
-  printf 'Your choice: '
-  case "$(read_tty)" in
+  if [[ "$DETECTED" != none ]]; then printf 'Your choice [Enter = %s]: ' "$DETECTED"; else printf 'Your choice [Enter = 5]: '; fi
+  ans=$(read_tty)
+  [[ -z "$ans" && "$DETECTED" != none ]] && ans="$DETECTED"
+  case "$ans" in
     1|firewalld) FW=firewalld ;;
     2|ufw) FW=ufw ;;
     3|nftables|nft) FW=nftables ;;

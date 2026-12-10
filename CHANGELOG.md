@@ -3,6 +3,15 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-10 (firewall-44net.sh 1.1.0: finds the firewall by itself; README: install Tailscale)
+- **firewall-44net.sh 1.1.0:** it already found which firewall the node runs, but still asked
+  you to type a number. Now it says "This node uses firewalld ... Just press Enter to use it".
+  The number list stays, only for choosing a different one. With no firewall running, Enter
+  changes nothing (same as "none / not sure"). Dry run, backup and remove work as before.
+- **README step 2:** how to install Tailscale (official installer), turn it on at boot and log
+  in, one command per box, with plain notes (no exit node, no accept-routes).
+- `setup-44net-tailscale.sh` and `check-node.sh` unchanged.
+
 ## 2026-12-10 (2.2.0: safe over older versions and hand-built nodes; Check Node 1.4.0)
 Tested in a sandbox on a fake node set up by every older version (BUBBA's original, 1.0.0,
 1.0.2, 1.0.3, 1.2.0, 1.2.1, 2.0.0, 2.1.0), on a node set up by hand (like a car node: its own

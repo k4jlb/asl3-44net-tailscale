@@ -231,8 +231,10 @@ it. Only AllStar (and EchoLink or VOTER, if you use them) should be open there.
 
 **How it keeps you safe** (people run this on car and portable nodes far from home):
 
-- You **type which firewall you use**: firewalld (normal on ASL3), ufw, nftables or
-  iptables. Not sure? Choose **5** and it only tells you what it found, changing nothing.
+- It **finds your firewall by itself** (firewalld is normal on ASL3) and says which one.
+  Just press **Enter** to use it. You only type a number if you want a different one. If no
+  firewall is running and you are not sure, press Enter: it only tells you what it found,
+  changing nothing.
 - If what you typed is not what is really running, it **stops**. It **never turns on** a
   firewall that is off.
 - If you are connected to the node **over the 44Net address itself**, it **stops**, so you
@@ -250,7 +252,7 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`2d7f39d5feecaa77f321e68cd9d8155123238fdd8c1e23f159fe65e3218b3d27`
+`d09df18419dde72eee63d7226580cf397bcc8861d89ed493caedee2feef31337`
 If it does not match, stop here.
 
 **2.** If you like what it showed, run it for real. Answer **y** to each change you want:
