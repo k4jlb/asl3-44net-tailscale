@@ -75,11 +75,43 @@ should have no `DNS =` line.
 tailscale status
 ```
 
-If Tailscale is installed but not logged in, log in with:
+**Tailscale not installed yet?** (the status box says "command not found") Do this at
+the node, or over SSH from your home network, not over Tailscale. Paste each box, one at a
+time.
+
+Install it (the official installer from tailscale.com):
+
+```
+curl -fsSL https://tailscale.com/install.sh | sh
+```
+
+Turn it on at every boot:
+
+```
+sudo systemctl enable --now tailscaled
+```
+
+Log the node in:
 
 ```
 sudo tailscale up --accept-dns=false
 ```
+
+It prints a web link. Open it on your phone or computer and log in to your Tailscale
+account to add the node. Then paste the status box above again: your node should be
+listed with a 100.x address.
+
+Keep it plain:
+- Do **not** use the exit node options (`--exit-node`, `--advertise-exit-node`): the node
+  keeps its own internet path, which 44Net and AllStar need.
+- Do **not** add `--accept-routes`.
+- `--accept-dns=false` keeps Tailscale from changing the node's DNS settings.
+
+If Tailscale is already installed but not logged in, only the "Log the node in" box is
+needed.
+
+Other ways to install, and the Tailscale apps for your phone and computer:
+https://tailscale.com/download
 
 ## Step 3 (required): run this script (one line)
 

@@ -63,6 +63,8 @@ paste the WireGuard settings from the 44Net portal, and start the tunnel. It is 
    ```
    *(`--accept-dns=false` stops Tailscale from rewriting `/etc/resolv.conf`.)*
    *(Open the login link printed in the terminal to approve the node in your Tailscale admin console.)*
+   *(Do this at the node or over SSH from your home network, not over Tailscale.)*
+   *(Do not add `--exit-node`, `--advertise-exit-node` or `--accept-routes`: the node must keep its own internet path for 44Net and AllStar.)*
 
 ---
 
