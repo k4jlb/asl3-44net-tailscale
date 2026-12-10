@@ -75,11 +75,43 @@ should have no `DNS =` line.
 tailscale status
 ```
 
-If Tailscale is installed but not logged in, log in with:
+**Tailscale not installed yet?** (the status box says "command not found") Do this at
+the node, or over SSH from your home network, not over Tailscale. Paste each box, one at a
+time.
+
+Install it (the official installer from tailscale.com):
+
+```
+curl -fsSL https://tailscale.com/install.sh | sh
+```
+
+Turn it on at every boot:
+
+```
+sudo systemctl enable --now tailscaled
+```
+
+Log the node in:
 
 ```
 sudo tailscale up --accept-dns=false
 ```
+
+It prints a web link. Open it on your phone or computer and log in to your Tailscale
+account to add the node. Then paste the status box above again: your node should be
+listed with a 100.x address.
+
+Keep it plain:
+- Do **not** use the exit node options (`--exit-node`, `--advertise-exit-node`): the node
+  keeps its own internet path, which 44Net and AllStar need.
+- Do **not** add `--accept-routes`.
+- `--accept-dns=false` keeps Tailscale from changing the node's DNS settings.
+
+If Tailscale is already installed but not logged in, only the "Log the node in" box is
+needed.
+
+Other ways to install, and the Tailscale apps for your phone and computer:
+https://tailscale.com/download
 
 ## Step 3 (required): run this script (one line)
 
@@ -199,13 +231,19 @@ it. Only AllStar (and EchoLink or VOTER, if you use them) should be open there.
 
 **How it keeps you safe** (people run this on car and portable nodes far from home):
 
-- You **type which firewall you use**: firewalld (normal on ASL3), ufw, nftables or
-  iptables. Not sure? Choose **5** and it only tells you what it found, changing nothing.
+- It **finds your firewall by itself** (firewalld is normal on ASL3) and shows it in green:
+  "This is your firewall". Press **Enter** to continue with it. Only if you answer **n** does
+  it show a list to choose another. If no firewall is running and you are not sure, press
+  Enter: it only tells you what it found, changing nothing.
 - If what you typed is not what is really running, it **stops**. It **never turns on** a
   firewall that is off.
 - If you are connected to the node **over the 44Net address itself**, it **stops**, so you
   can't cut yourself off. (Connect over Tailscale or your home network instead.)
-- It **shows each change first** and asks **y/N** for each one. Just pressing Enter skips it.
+- It **shows the whole list of changes first**, in plain words, and asks **once**:
+  **y** = do them all, **s** = step by step (asks about each one), **Enter** = stop and change
+  nothing.
+- EchoLink and VOTER: it only asks when what is open now does not match what your node
+  uses. Enter keeps it the way it is now.
 - It **backs up** your firewall settings before the first change, to
   `/var/backups/asl3-44net-firewall/`.
 - It **only adds**. It never wipes or replaces your own rules.
@@ -218,10 +256,11 @@ cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/m
 ```
 
 The fingerprint it prints should be exactly:
-`2d7f39d5feecaa77f321e68cd9d8155123238fdd8c1e23f159fe65e3218b3d27`
+`450870fe74e093007afa7d0af1f51b81d0185592244e3755641fd7e18cd13260`
 If it does not match, stop here.
 
-**2.** If you like what it showed, run it for real. Answer **y** to each change you want:
+**2.** If you like what it showed, run it for real. Press **Enter** to keep your firewall,
+then answer **y** to make all the changes it lists:
 
 ```
 sudo bash firewall-44net.sh
