@@ -19,7 +19,7 @@ Do these every time `setup-44net-tailscale.sh` changes.
 2. In the script, the line `SCRIPT_VERSION="..."` near the top must have the new number.
 3. On GitHub, upload the new `setup-44net-tailscale.sh` (**Add file > Upload files**),
    write a short note in the "Commit message" box, and click **Commit changes**.
-4. In `README.md`, replace the fingerprint line with the new one and the version number
+4. In `README.md` (Step 3), replace the fingerprint line with the new one and the version number
    at the top. Get the new fingerprint with:
 
    ```
@@ -61,8 +61,8 @@ sudo bash tests/test-firewall-44net.sh
 ## The optional Check Node script (`check-node.sh`)
 
 Also separate, with its own version (`SCRIPT_VERSION` near its top) and its own fingerprint
-line in README.md (the "CHECK Node" section). It only looks; it must never change anything.
-When it changes: update its fingerprint in README.md, add a CHANGELOG entry, and run its
+line in `docs/MORE-DETAILS.md` (the "Check Node in detail" section). It only looks; it must
+never change anything. When it changes: update its fingerprint there, add a CHANGELOG entry, and run its
 tests on any Linux box (they fake a node; nothing real is touched):
 
 ```

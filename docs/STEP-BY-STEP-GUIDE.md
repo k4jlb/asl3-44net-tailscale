@@ -4,6 +4,10 @@
 
 Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi / Debian node.
 
+This guide starts one step earlier than the [README](../README.md) (Step 1 here prepares the
+node), so its step numbers are one higher: Step 2 here = README Step 1 (44Net), Step 3 =
+README Step 2 (Tailscale), and so on.
+
 ---
 
 ## Step 1: Prepare Your ASL3 Node
@@ -21,7 +25,7 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
 
 ---
 
-## Step 2: Install & Configure 44Net (WireGuard)
+## Step 2: Install & Configure 44Net (WireGuard) (README Step 1)
 
 There are two ways. Use **one**, not both. The script works with either.
 
@@ -51,7 +55,7 @@ paste the WireGuard settings from the 44Net portal, and start the tunnel. It is 
 
 ---
 
-## Step 3: Install & Log Into Tailscale
+## Step 3: Install & Log Into Tailscale (README Step 2)
 1. Install Tailscale using the official installer (`https://tailscale.com`):
    ```bash
    curl -fsSL https://tailscale.com/install.sh | sh
@@ -71,8 +75,8 @@ paste the WireGuard settings from the 44Net portal, and start the tunnel. It is 
 
 ---
 
-## Step 4: Run the 44Net + Tailscale Coexistence Script
-Now that both 44Net and Tailscale work, run the script (this is **Step 3** on the README page). It keeps the two from getting in each other's way, also on a phone hotspot. Paste this one line:
+## Step 4: Run the 44Net + Tailscale Setup Script (README Step 3)
+Now that both 44Net and Tailscale work, run the setup script. It keeps the two from getting in each other's way, also on a phone hotspot. Paste this one line:
 
 ```bash
 cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
@@ -89,8 +93,8 @@ sudo bash setup-44net-tailscale.sh --check
 
 ---
 
-## Step 5 (optional): Firewall for your 44Net address
-Do this **after** Step 4 works and you have rebooted and checked. The coexistence script
+## Step 5 (optional): Firewall for your 44Net address (README Step 4)
+Do this **after** Step 4 works and you have rebooted and checked. The setup script
 does **not** set up or change any firewall. But your 44Net address is public, so your node
 should have one. On the 44Net address keep open only AllStar (`4569/udp`), plus EchoLink
 if you use it.
@@ -106,7 +110,12 @@ You have a choice:
 
 **Do not install or enable `ufw` on ASL3.** Two firewalls at once fight each other and can lock you out.
 
-## Step 6 (optional): Fail2Ban
+## Step 6: Test your node (README Step 5)
+
+Wait 3 minutes after a reboot, then run Check Node. It only looks and changes nothing:
+[README, Step 5](../README.md#step-5-test-your-node-check-node).
+
+## Step 7 (optional): Fail2Ban
 
 Optional, to slow down password guessing on SSH:
 ```bash
