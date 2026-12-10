@@ -304,6 +304,10 @@ Extra reading, not needed to install: what the scripts change, the firewall and 
 detail, more than one tunnel, git: [docs/MORE-DETAILS.md](docs/MORE-DETAILS.md).
 Undo by hand and backups: [ROLLBACK.md](ROLLBACK.md). Version history: [CHANGELOG.md](CHANGELOG.md).
 
+## Contact
+
+K4JLB: [k4jlb@outlook.com](mailto:k4jlb@outlook.com)
+
 ## More ham radio tools by K4JLB
 
 - [StumpyWare (Connect Lookup)](https://github.com/k4jlb/stumpyware): a live web page that shows who is connected to your AllStarLink node, now and in the last 24 hours.
