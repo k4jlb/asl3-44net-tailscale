@@ -129,12 +129,14 @@ To check the download was not damaged, this should print exactly
 sha256sum check-node.sh
 ```
 
-The check changes nothing, so there is nothing to undo. To delete the downloaded file
-(**DO NOT RUN NOW**):
+The check changes nothing, so there is nothing to undo.
 
-```
-rm ~/check-node.sh
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW.** Only if you want to delete the downloaded check file:
+>
+> ```
+> rm ~/check-node.sh
+> ```
 
 ## Other notes (portal gateway, older hand-made fixes, git)
 

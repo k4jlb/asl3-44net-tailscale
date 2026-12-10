@@ -147,11 +147,12 @@ sudo asterisk -rx "iax2 show registry"
 
 Then run Step 5 to see the result.
 
-**Undo the firewall changes. DO NOT RUN NOW** (only if you want to take back what it added):
-
-```
-sudo bash firewall-44net.sh --undo
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW.** Undo the firewall changes, only if you want to take back what it added.
+>
+> ```
+> sudo bash firewall-44net.sh --undo
+> ```
 
 Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 
@@ -189,16 +190,17 @@ problem with your node. To update, paste the Step 3 line again.
 over any older version or a node set up by hand: it adds nothing twice and leaves your
 firewall alone.
 
-**Undo everything the setup script did. DO NOT RUN NOW** (only if you want to undo). Paste
-these one at a time:
-
-```
-sudo bash setup-44net-tailscale.sh --undo
-```
-
-```
-sudo reboot
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW.** Undo everything the setup script did, only if you want to undo.
+> Paste these one at a time:
+>
+> ```
+> sudo bash setup-44net-tailscale.sh --undo
+> ```
+>
+> ```
+> sudo reboot
+> ```
 
 (The firewall script has its own undo, in Step 4.)
 

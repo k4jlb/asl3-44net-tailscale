@@ -1,5 +1,9 @@
 # Undo, backups and DNS
 
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW.** Most commands on this page undo or change something. Use them only
+> when you really want to undo. To install, go back to the [README](README.md).
+
 ## Undo (the easy way)
 
 ```
@@ -162,12 +166,13 @@ The optional firewall script is separate from the main script and has its own ba
 remove. The main script's `--undo` does **not** touch it, and this does not touch the main
 script's changes.
 
-**DO NOT RUN NOW.** Only if you want to take back what the firewall script added. It shows
-the list of what it will undo and asks first:
-
-```
-sudo bash firewall-44net.sh --undo
-```
+> [!CAUTION]
+> **🛑 DO NOT RUN NOW.** Only if you want to take back what the firewall script added. It shows
+> the list of what it will undo and asks first:
+>
+> ```
+> sudo bash firewall-44net.sh --undo
+> ```
 
 It takes back only what the firewall script itself added (each change is written down in
 `/var/lib/asl3-44net-firewall/undo-commands` as it is made). Your own rules are not touched.
