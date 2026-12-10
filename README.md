@@ -1,39 +1,67 @@
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
-
 Version 2.2.0. Maintained by K4JLB.
+
+Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address) and
+**Tailscale** (your private remote access) run side by side on an ASL3 / Raspberry Pi
+node, including a car node on a phone hotspot. Without it, 44Net can grab Tailscale's
+traffic and you lose remote access after a reboot.
+
+In plain words: if you turned on 44Net Connect (ARDC's free WireGuard tunnel) on your
+AllStarLink node and then lost Tailscale, SSH, Cockpit or Node Control, especially after
+a reboot or on a phone hotspot, this is the fix.
 
 > **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
 > warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
 > a Raspberry Pi 5 running AllStarLink 3 (ASL3), used as a car node on an iPhone hotspot.
 > Please report any problems on this page (Issues).
 
-Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address)
-and **Tailscale** (your private remote access) run side by side on an ASL3 /
-Raspberry Pi node, including a car node on a phone hotspot. Without it, 44Net can
-grab Tailscale's traffic and you lose remote access after a reboot.
-
-**Works with both kinds of 44Net tunnel, and finds yours by itself:**
-
-- made **by hand** (the older way), usually named `wg0`, sometimes `44net` or another name
-- made by the **AllStarLink web page** (its 44Net Connect page), named `wg44net`
-
-**It does not set up or change your firewall.** It only makes 44Net and Tailscale get along.
-Your firewall stays the way you have it. If you want help with the firewall, there is a
-**separate, optional** firewall script on this page: see
-[Step 4 (optional): firewall for your 44Net address](#step-4-optional-firewall-for-your-44net-address).
-
-In plain words: if you turned on 44Net Connect (ARDC's free WireGuard tunnel) on your
-AllStarLink node and then lost Tailscale, SSH, Cockpit or Node Control, especially after
-a reboot or on a phone hotspot, this is the fix.
+## Quick install (one line)
 
 > [!CAUTION]
-> ## 🛑 STOP: 44Net AND Tailscale must ALREADY be working on your node
+> **🛑 STOP: 44Net AND Tailscale must ALREADY be working on your node.**  
 > **This script does not install 44Net or Tailscale.** It only makes the two work together.
 > If either one is missing, the script stops and changes nothing.
 >
-> New to either one? Do **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first.
+> New to either one? Do **[docs/STEP-BY-STEP-GUIDE.md](docs/STEP-BY-STEP-GUIDE.md)** first, or the
+> [Steps 1 and 2](#steps-1-and-2-required-check-44net-and-tailscale-work) checks below.
+
+> [!TIP]
+> **Install: copy this one line.** Log in to your node with SSH, paste it, and press Enter.
+>
+> ```
+> cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
+> ```
+
+This is **Step 3** in the [install order](#install-in-this-order) below.
+
+What it does, in order:
+
+1. Downloads the script into your home folder (it stays there for the check and undo).
+2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
+   the line below. This catches a download that got cut off or damaged. It is not a
+   security seal: the fingerprint lives on this same page.
+   `8150c8efafdf92b82c4a5dc603e072f70ceb9f5c039ad344621c9802772aad7c`
+3. Tells you which 44Net tunnel it found, shows the list of what it will change and asks
+   **Continue? [y/N]**.
+   If the fingerprint did not match, answer **n**. Type **y** to go on.
+
+Nothing is restarted, so your SSH session stays up. When it is done:
+
+```
+sudo reboot
+```
+
+Log back in (over Tailscale is fine) and check everything:
+
+```
+sudo bash setup-44net-tailscale.sh --check
+```
+
+Every line should say **OK**. A **NOTE** line is only information: nothing to fix.
+A **WARN** in section 4 (Firewall) means your 44Net address needs a firewall: see
+[Step 4 (optional)](#step-4-optional-firewall-for-your-44net-address). This script itself never changes it.
 
 ### Install in this order
 
@@ -115,38 +143,8 @@ https://tailscale.com/download
 
 ## Step 3 (required): run this script (one line)
 
-Log in to your node with SSH, then paste this single line and press Enter:
-
-```
-cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
-```
-
-What it does, in order:
-
-1. Downloads the script into your home folder (it stays there for the check and undo).
-2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
-   the line below. This catches a download that got cut off or damaged. It is not a
-   security seal: the fingerprint lives on this same page.
-   `8150c8efafdf92b82c4a5dc603e072f70ceb9f5c039ad344621c9802772aad7c`
-3. Tells you which 44Net tunnel it found, shows the list of what it will change and asks
-   **Continue? [y/N]**.
-   If the fingerprint did not match, answer **n**. Type **y** to go on.
-
-Nothing is restarted, so your SSH session stays up. When it is done:
-
-```
-sudo reboot
-```
-
-Log back in (over Tailscale is fine) and check everything:
-
-```
-sudo bash setup-44net-tailscale.sh --check
-```
-
-Every line should say **OK**. A **NOTE** line is only information: nothing to fix.
-A **WARN** in section 4 (Firewall) means your 44Net address needs a firewall: see
-[Step 4 (optional)](#step-4-optional-firewall-for-your-44net-address). This script itself never changes it.
+Paste the one line from [Quick install](#quick-install-one-line) at the top of this page,
+then reboot and run the check, as shown there.
 
 Prefer git? Run these one at a time:
 
@@ -163,6 +161,16 @@ sudo bash setup-44net-tailscale.sh
 ```
 
 ## What it changes, in plain words
+
+**Works with both kinds of 44Net tunnel, and finds yours by itself:**
+
+- made **by hand** (the older way), usually named `wg0`, sometimes `44net` or another name
+- made by the **AllStarLink web page** (its 44Net Connect page), named `wg44net`
+
+**It does not set up or change your firewall.** It only makes 44Net and Tailscale get along.
+Your firewall stays the way you have it. If you want help with the firewall, there is a
+**separate, optional** firewall script on this page: see
+[Step 4 (optional): firewall for your 44Net address](#step-4-optional-firewall-for-your-44net-address).
 
 - **Tailscale always wins:** Tailscale traffic never gets pulled into the 44Net tunnel
   (it uses its own routing table, 52), and Tailscale keeps working even if 44Net is down.
@@ -204,7 +212,7 @@ sudo bash setup-44net-tailscale.sh --interface wg0
 ```
 
 Moved from a hand-made `wg0` to the web page's 44Net Connect? Just run the script again
-(the Quick install line). It finds `wg44net` and sets that up. The old `wg0` settings it
+(the Quick install line at the top). It finds `wg44net` and sets that up. The old `wg0` settings it
 made are harmless and are removed by `--undo`.
 
 ## Step 4 (optional): firewall for your 44Net address
@@ -403,7 +411,7 @@ sudo reboot
 bash setup-44net-tailscale.sh --version
 ```
 
-**Update:** paste the one line under [Step 3](#step-3-required-run-this-script-one-line) again.
+**Update:** paste the one line under [Step 3](#quick-install-one-line) again.
 It is safe to run over any older version of this script, or over a node you set up by
 hand: it adds nothing twice, leaves your firewall alone, keeps a copy of any file of your
 own that it replaces, and `--undo` puts those back.

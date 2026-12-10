@@ -11,9 +11,12 @@ Follow these steps in order on a working **AllStarLink 3 (ASL3)** Raspberry Pi /
    ```bash
    sudo asl-menu
    ```
-2. Make sure your node is online and up to date:
+2. Make sure your node is online and up to date. Paste these one at a time:
    ```bash
-   sudo apt update && sudo apt full-upgrade -y
+   sudo apt update
+   ```
+   ```bash
+   sudo apt full-upgrade -y
    ```
 
 ---
@@ -69,7 +72,7 @@ paste the WireGuard settings from the 44Net portal, and start the tunnel. It is 
 ---
 
 ## Step 4: Run the 44Net + Tailscale Coexistence Script
-Now that both 44Net (`wg0`, `wg44net` or another name) and Tailscale (`tailscale0`) are installed, run the coexistence script so they do not conflict over routing tables or drop on cellular/Wi-Fi hotspots:
+Now that both 44Net and Tailscale work, run the script (this is **Step 3** on the README page). It keeps the two from getting in each other's way, also on a phone hotspot. Paste this one line:
 
 ```bash
 cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh
@@ -94,8 +97,8 @@ if you use it.
 
 You have a choice:
 
-- **Let a script do it:** the separate, optional `firewall-44net.sh`. You type which firewall
-  you use, it shows each change and asks first, backs up, and has a remove. Steps:
+- **Let a script do it:** the separate, optional `firewall-44net.sh`. It finds your firewall by
+  itself, shows the whole list of changes first and asks once, backs up, and has a remove. Steps:
   [README, Step 4 (optional)](../README.md#step-4-optional-firewall-for-your-44net-address).
 - **Do it yourself by hand:** [FIREWALL.md](FIREWALL.md).
 - **Skip it** if your firewall is already set up. If you used the web page (Option A), its
