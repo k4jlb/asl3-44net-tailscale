@@ -8,9 +8,10 @@ Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address)
 including a car node on a phone hotspot. Without it, 44Net can grab Tailscale's traffic and you
 lose Tailscale, SSH, Cockpit or Node Control after a reboot.
 
-> **⚠️ Back up your SD card / SSD first.** Provided as is, with no warranty; use at your own risk.
+> [!WARNING]
+> **⚠️ Back up your SD card / SSD first. Provided as is, with no warranty; use at your own risk.
 > Tested on real Raspberry Pi 5 ASL3 nodes, including a car node on an iPhone hotspot.
-> Please report any problems on this page (Issues).
+> Please report any problems on this page (Issues).**
 
 ## The steps
 
@@ -83,9 +84,11 @@ Then paste the `tailscale status` box above again.
 
 ---
 
-## Step 3: Run the setup script (one line)
+<a name="step-3-run-the-setup-script-one-line"></a>
 
 > [!TIP]
+> ## Step 3: Run the setup script (one line)
+>
 > **Setup: copy this one line.** Log in to your node with SSH, paste it, and press Enter.
 >
 > ```
@@ -122,9 +125,11 @@ sudo reboot
 
 ---
 
-## Step 4 (optional): firewall for your 44Net address
+<a name="step-4-optional-firewall-for-your-44net-address"></a>
 
 > [!WARNING]
+> ## Step 4 (optional): firewall for your 44Net address
+>
 > **Optional firewall.** This is a separate script, `firewall-44net.sh`. You do not have to use
 > it. Use it if you want only AllStar (and EchoLink or VOTER, if you use them) open on your
 > public 44Net address. It does not touch Tailscale, your home network, Wi-Fi or the phone
@@ -161,7 +166,7 @@ sudo asterisk -rx "iax2 show registry"
 Then run Step 5 to see the result.
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Undo the firewall changes, only if you want to take back what it added.
+> **🛑 DO NOT RUN NOW. Undo the firewall changes, only if you want to take back what it added.**
 >
 > ```
 > sudo bash firewall-44net.sh --undo
@@ -171,12 +176,12 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 
 ---
 
-## Step 5: Test your node (Check Node)
+<a name="step-5-test-your-node-check-node"></a>
 
 > [!TIP]
-> ## ✅ Test your node: copy this one line
+> ## ✅ Step 5: Test your node (Check Node)
 >
-> It only looks and **changes nothing.** Works on any AllStar node, with or without 44Net or
+> **Copy this one line.** It only looks and **changes nothing.** Works on any AllStar node, with or without 44Net or
 > Tailscale. **Wait 3 minutes** after a reboot or power-up first.
 >
 > ```
@@ -198,15 +203,17 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 
 ---
 
-## Update, undo, version
-
-**Update:** paste the [Step 3](#step-3-run-the-setup-script-one-line) line again. It is safe
-over any older version or a node set up by hand: it adds nothing twice and leaves your
-firewall alone.
+<a name="update-undo-version"></a>
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Undo everything the setup script did, only if you want to undo.
-> Paste these one at a time:
+> ## Update, undo, version
+>
+> **Update:** paste the [Step 3](#step-3-run-the-setup-script-one-line) line again. It is safe
+> over any older version or a node set up by hand: it adds nothing twice and leaves your
+> firewall alone.
+>
+> **🛑 DO NOT RUN NOW. Undo everything the setup script did, only if you want to undo.
+> Paste these one at a time:**
 >
 > ```
 > sudo bash setup-44net-tailscale.sh --undo
@@ -215,19 +222,16 @@ firewall alone.
 > ```
 > sudo reboot
 > ```
-
-(The firewall script has its own undo, in Step 4.)
-
-**See the version:**
-
-```
-bash setup-44net-tailscale.sh --version
-```
-
-If the script is no longer in your home folder, download it again first:
-
-> [!TIP]
-> **Copy this one line.**
+>
+> (The firewall script has its own undo, in Step 4.)
+>
+> **See the version:**
+>
+> ```
+> bash setup-44net-tailscale.sh --version
+> ```
+>
+> If the script is no longer in your home folder, download it again first:
 >
 > ```
 > cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh

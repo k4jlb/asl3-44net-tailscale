@@ -1,8 +1,8 @@
 # Undo, backups and DNS
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Most commands on this page undo or change something. Use them only
-> when you really want to undo. To install, go back to the [README](README.md).
+> **🛑 DO NOT RUN NOW. Most commands on this page undo or change something. Use them only
+> when you really want to undo. To install, go back to the [README](README.md).**
 
 ## Undo (the easy way)
 
@@ -167,8 +167,8 @@ remove. The main script's `--undo` does **not** touch it, and this does not touc
 script's changes.
 
 > [!CAUTION]
-> **🛑 DO NOT RUN NOW.** Only if you want to take back what the firewall script added. It shows
-> the list of what it will undo and asks first:
+> **🛑 DO NOT RUN NOW. Only if you want to take back what the firewall script added. It shows
+> the list of what it will undo and asks first:**
 >
 > ```
 > sudo bash firewall-44net.sh --undo
