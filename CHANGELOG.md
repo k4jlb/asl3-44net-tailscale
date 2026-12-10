@@ -19,6 +19,11 @@ twice (nothing added twice) and then `--undo`. Two gaps found and fixed:
   when the setup script really set this node up. A node set up by hand, with a downloaded
   copy of the script in the home folder (for example to run `--check`), no longer gets a red
   line saying it "has" an old version. Wording is now "this node was set up with ...".
+  The Clock section now also reads the cold-boot helper's record for this start-up and says
+  how many seconds after the network came up the clock was set (what
+  `journalctl -b -u asl3-clock-sync --no-pager` shows), or that it is still waiting. Only
+  information (OK or NOTE). In the first 3 minutes after start-up an unset clock is a NOTE,
+  not a PROBLEM, while the helper is still getting the time.
 - New test: `tests/test-setup-upgrade.sh`.
 - `firewall-44net.sh` unchanged.
 

@@ -647,6 +647,10 @@ check_clock() {
   now=$(date '+%Y-%m-%d %H:%M %Z')
   if [[ "$s" == yes ]]; then
     ok "the clock is set from the internet (synchronized): ${now}"
+  elif [[ -n "${up:-}" ]] && (( up < 180 )) && systemctl is-enabled --quiet asl3-clock-sync 2>/dev/null; then
+    # Just powered up: the cold-boot helper is still getting the time. Not a problem yet.
+    note "the clock is not set yet (node started ${up} seconds ago). The cold-boot clock helper is getting the time."
+    more "Wait until 3 minutes after start-up, then run this check again."
   elif systemctl is-enabled --quiet systemd-timesyncd 2>/dev/null; then
     prob "the clock is not synchronized (this node thinks it is ${now}). AllStar, 44Net and Tailscale need the right time."
     more "Common on a Pi with no clock battery after a power-up. This makes it ask the internet for the time again now:"
@@ -659,9 +663,50 @@ check_clock() {
   fi
   if systemctl is-enabled --quiet asl3-clock-sync 2>/dev/null; then
     ok "cold-boot clock helper is installed (asl3-clock-sync)"
+    clock_helper_log
   elif (( HAS_44 )); then
     note "cold-boot clock helper (asl3-clock-sync) is not installed. Running the latest setup-44net-tailscale.sh adds it."
   fi
+}
+
+# What the cold-boot clock helper did since this start-up, from its own record
+# (journalctl -b -u asl3-clock-sync). Information only: it never makes a PROBLEM; the
+# clock line above already says whether the time is right.
+clock_helper_log() {
+  have journalctl || return 0
+  local log line ts msg n=0 lines=0 net_ts="" sync_ts="" idle=0 gaveup=0 secs
+  log=$(journalctl -b -u asl3-clock-sync -o short-unix --no-pager -q 2>/dev/null | tail -n 400)
+  while IFS= read -r line; do
+    ts=${line%%[ .]*}
+    [[ "$ts" =~ ^[0-9]+$ ]] || continue   # skips "-- No entries --" and the like
+    lines=$((lines+1))
+    msg=${line#*: }
+    case "$msg" in
+      *"network just came up"*) n=$((n+1)); [[ -z "$net_ts" ]] && net_ts=$ts ;;
+      *"restarting systemd-timesyncd"*) n=$((n+1)) ;;
+      "clock synchronized:"*) sync_ts=$ts ;;
+      *"nothing to do"*) idle=1 ;;
+      *"after 2 hours"*) gaveup=1 ;;
+    esac
+  done <<<"$log"
+  if (( idle )); then
+    note "the clock helper had nothing to do on this start-up (this node does not use systemd-timesyncd)"
+  elif [[ -n "$sync_ts" && -n "$net_ts" ]]; then
+    secs=$(( sync_ts - net_ts + 5 ))   # the helper waits 5 seconds after the network comes up
+    (( secs < 0 )) && secs=0
+    ok "on this start-up the clock was set ${secs} seconds after the network came up (helper asked for the time ${n} time$( (( n == 1 )) || echo s))"
+  elif [[ -n "$sync_ts" ]]; then
+    ok "on this start-up the clock was already right when the helper looked (it had nothing to do)"
+  elif (( gaveup )); then
+    note "on this start-up the clock helper stopped after 2 hours; systemd-timesyncd keeps trying on its own"
+  elif (( lines )); then
+    note "on this start-up the clock helper is still waiting for the time (asked ${n} time$( (( n == 1 )) || echo s) so far)"
+  else
+    note "no record from the clock helper on this start-up yet"
+    return 0
+  fi
+  more "To see the helper's full record for this start-up (changes nothing):"
+  echo "    ${C_RUN}journalctl -b -u asl3-clock-sync --no-pager${C_END}"
 }
 
 summary() {
@@ -710,7 +755,7 @@ have ip || { echo "The 'ip' command is missing; this does not look like a Linux 
 say "Node check ${SCRIPT_VERSION} (looks only, changes nothing)   $(date '+%Y-%m-%d %H:%M')"
 say "Wait at least 3 minutes after the node starts up before trusting these results."
 check_updates
-up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
+up=${CHECK_NODE_UPTIME:-$(awk '{print int($1)}' /proc/uptime 2>/dev/null)}   # seconds since start-up
 if [[ -n "${up:-}" ]] && (( up < 180 )); then
   say "*** The node started only ${up} seconds ago. Some lines may say PROBLEM just because it is too soon."
   say "*** Wait $(( 180 - up )) more seconds and run this check again."

@@ -313,11 +313,14 @@ What it checks:
 6. **IPv6** is off (only matters with 44Net).
 7. **Name lookups (DNS)** work.
 8. **Clock** is set from the internet (synchronized), and the cold-boot clock helper is
-   installed (only noted on nodes with 44Net). If the clock is wrong it shows a command
-   to cut and paste that asks for the time again (changes no files).
+   installed (only noted on nodes with 44Net). It also reads the helper's own record for
+   this start-up and says how many seconds after the network came up the clock was set
+   (the same as `journalctl -b -u asl3-clock-sync --no-pager`, so you no longer need to
+   type that). If the clock is wrong 3 minutes after start-up it shows a command to cut
+   and paste that asks for the time again (changes no files).
 
 To check the download was not damaged, this should print exactly
-`40518876b8ae7d81cc1bd417f47be20480bfce86b3c26ae62f203f6913ad25de`:
+`cf9570bda0fd8c712ea89bdb8095d8ad69b33b9d890a747dd4c99ed7cb85a47e`:
 
 ```
 sha256sum check-node.sh
