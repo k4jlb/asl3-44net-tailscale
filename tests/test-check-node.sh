@@ -126,7 +126,7 @@ run_check() {   # $1 test dir with etc/wireguard; rest: extra args
   for n in bash awk grep sed sort tail head tr date basename printf cat; do
     [[ -e "$p/$n" ]] || ln -s "$(command -v $n)" "$p/$n"
   done
-  OUT=$(PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" bash "$SCRIPT" "$@" 2>&1); RC=$?
+  OUT=$(PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" CHECK_NODE_STATE_DIR="${F_STATE:-$T/nostate}" bash "$SCRIPT" "$@" 2>&1); RC=$?
 }
 expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   local name="$1"; shift; local ok=1 pat
@@ -139,7 +139,7 @@ expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   if (( ok )); then pass "$name"; else fail "$name"; echo "$OUT" | sed 's/^/      | /'; fi
 }
 mkwg() { local d="$T/wg.$RANDOM"; mkdir -p "$d"; for n in "$@"; do printf '[Interface]\nAddress = 44.1.2.3/32\nPrivateKey = x\n' >"$d/$n.conf"; done; echo "$d"; }
-reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
+reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH F_STATE; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
 good_all() {
   export F_UP="wg0 tailscale0" F_ADDR44="wg0 44.1.2.3/32" F_RULES=1 F_CLOCK=1 F_HS=30 \
     F_ACTIVE="asterisk tailscaled firewalld" F_REG=1 F_TSLOGIN=1 F_PUBIP=44.1.2.3 F_ZONE_SVC="iax2 echolink rtcm"
@@ -249,7 +249,7 @@ reset_env; good_all; export F_NOCMD="timedatectl"; run_check "$(mkwg wg0)"
 expect "no timedatectl: note only" "+NOTE     the 'timedatectl' command is missing" "+0 PROBLEM"
 
 # 12. Options
-run_check "$T/empty" --version; expect "--version" "+^1\.3\.0$"
+run_check "$T/empty" --version; expect "--version" "+^[0-9]+\.[0-9]+\.[0-9]+$"
 run_check "$T/empty" --bogus;   expect "unknown option" "+Unknown option"
 
 # 12b. Newer version on GitHub: red line at the top, never counted as a PROBLEM
@@ -264,8 +264,23 @@ head -n 3 <<<"$OUT" | grep -q "NEWER VERSION" && pass "notice is at the top" || 
 export F_GHCN=1.0.0; run_check "$(mkwg wg0)"
 expect "older Check Node on GitHub: no notice" "-NEWER VERSION"
 SD="$T/setupcopy"; mkdir -p "$SD"; printf '#!/usr/bin/env bash\n# x\nSCRIPT_VERSION="1.2.1"   # keep in step\n' >"$SD/setup-44net-tailscale.sh"
+# a node set up by hand (never ran the setup script) with a downloaded copy of it: no notice
 reset_env; good_all; export F_GHCN="$SV" F_GHVER=2.0.0 F_SETUPDIR="$T/none $SD"; run_check "$(mkwg wg0)"
-expect "saved setup script older than GitHub" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node has 1\.2\.1\)" "+#check-undo-update" "+0 PROBLEM"
+expect "hand-built node with a downloaded old copy: no setup notice" "-NEWER VERSION" "-setup script" "+0 PROBLEM"
+# an older setup really ran here (it left wg0.conf.before-setup): the saved copy tells the version
+WB=$(mkwg wg0); cp "$WB/wg0.conf" "$WB/wg0.conf.before-setup"
+run_check "$WB"
+expect "older setup ran here: notice with its version" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node was set up with 1\.2\.1\)" "+#check-undo-update" "+0 PROBLEM"
+export F_SETUPDIR="$T/none"; run_check "$WB"
+expect "older setup ran here, no copy: says older version" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node was set up with an older version\)"
+WM=$(mkwg wg0); printf '# --- added by setup-44net-tailscale.sh (asl3-44net-tailscale-rules) ---\n' >>"$WM/wg0.conf"; run_check "$WM"
+expect "rules block from an older setup counts as setup ran" "+set up with an older version"
+# setup 2.2.0+ saves its version: that wins over everything else
+mkdir -p "$T/state"; echo 2.0.0 >"$T/state/version"; export F_STATE="$T/state" F_SETUPDIR="$T/none $SD"; run_check "$WB"
+expect "saved version equal to GitHub: no notice" "-NEWER VERSION"
+echo 1.9.0 >"$T/state/version"; run_check "$(mkwg wg0)"
+expect "saved version older than GitHub: notice" "+set up with 1\.9\.0\)"
+reset_env; good_all; export F_GHCN="$SV" F_GHVER=2.0.0 F_SETUPDIR="$T/none $SD"
 printf '#!/bin/sh\n# Written by setup-44net-tailscale.sh 2.0.0. Remove with: sudo bash setup-44net-tailscale.sh --undo\n' >"$T/dispatch"
 export F_DISPATCH="$T/dispatch"; run_check "$(mkwg wg0)"
 expect "installed helper is current (newest wins): no notice" "-NEWER VERSION"

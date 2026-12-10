@@ -15,8 +15,10 @@ run, removes the boot setting files (`mobile-resilience.conf` and the clock fix
 `clock-fix.conf`), the web page tunnel helper (`90-asl3-44net-tailscale`) and its routing
 rules, the cold-boot clock helper (`asl3-clock-sync`, its boot file and the extra time
 servers), the IPv6 setting file and the DNS lock. It only removes files and locks the script
-itself made; anything you made by hand is left alone. It does not need to know the tunnel's
-name: it finds what it set up.
+itself made; anything you made by hand is left alone. If the script replaced a file of your
+own (for example a clock fix you pasted in by hand), it kept a copy in
+`/var/lib/asl3-44net-tailscale/saved/` first, and undo puts your copy back (version 2.2.0 and
+newer). It does not need to know the tunnel's name: it finds what it set up.
 
 Your firewall is not touched (version 2.0.0 and newer never change it). If an older version
 moved `tailscale0` into a zone called `tailnet`, undo moves it back to where it was before.

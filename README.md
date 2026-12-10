@@ -2,7 +2,7 @@
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
 
-Version 2.1.0. Maintained by K4JLB.
+Version 2.2.0. Maintained by K4JLB.
 
 > **⚠️ Back up your SD card / SSD before running.** This script is provided as is, with no
 > warranty; use it at your own risk. The settings it makes were tested by hand on one real node:
@@ -95,7 +95,7 @@ What it does, in order:
 2. Prints its fingerprint (the long line of letters and numbers). It should be exactly
    the line below. This catches a download that got cut off or damaged. It is not a
    security seal: the fingerprint lives on this same page.
-   `2803d362f02d50a19515d0c60107203f972a9bd6ed5fa0ddf88e72278c8770a6`
+   `8150c8efafdf92b82c4a5dc603e072f70ceb9f5c039ad344621c9802772aad7c`
 3. Tells you which 44Net tunnel it found, shows the list of what it will change and asks
    **Continue? [y/N]**.
    If the fingerprint did not match, answer **n**. Type **y** to go on.
@@ -317,7 +317,7 @@ What it checks:
    to cut and paste that asks for the time again (changes no files).
 
 To check the download was not damaged, this should print exactly
-`2e4f9c3184311c9790b7da910b1122a7d025e2a47f1a563501c8652f456af1be`:
+`40518876b8ae7d81cc1bd417f47be20480bfce86b3c26ae62f203f6913ad25de`:
 
 ```
 sha256sum check-node.sh
@@ -361,7 +361,10 @@ sudo reboot
 bash setup-44net-tailscale.sh --version
 ```
 
-**Update:** paste the one line under Quick install again.
+**Update:** paste the one line under [Step 3](#step-3-required-run-this-script-one-line) again.
+It is safe to run over any older version of this script, or over a node you set up by
+hand: it adds nothing twice, leaves your firewall alone, keeps a copy of any file of your
+own that it replaces, and `--undo` puts those back.
 
 If the script is no longer in your home folder, download it again first:
 

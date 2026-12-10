@@ -38,12 +38,13 @@
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
-SCRIPT_VERSION="1.3.0"
+SCRIPT_VERSION="1.4.0"
 
 # Where to look (can be pointed elsewhere for testing only).
 WG_DIR="${CHECK_NODE_WG_DIR:-/etc/wireguard}"
 RESOLV="${CHECK_NODE_RESOLV:-/etc/resolv.conf}"
 NM_DISPATCH="/etc/NetworkManager/dispatcher.d/90-asl3-44net-tailscale"
+SETUP_STATE="${CHECK_NODE_STATE_DIR:-/var/lib/asl3-44net-tailscale}"   # setup 2.2.0+ saves its version here
 
 N_OK=0; N_NOTE=0; N_PROB=0
 ME="$0"; [[ -f "$ME" ]] || ME="check-node.sh"   # when piped in (curl ... | sudo bash)
@@ -95,10 +96,21 @@ NEWER=0
 ver_ok() { [[ "$1" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; }
 ver_gt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]; }
 gh_get() { curl -fsS --max-time 5 --connect-timeout 3 --max-filesize 65536 -A asl3-44net-tailscale-check "$@" 2>/dev/null; }
-# The setup script version on this node: the newest of a saved copy of
-# setup-44net-tailscale.sh (home folder, /root, here) and the web-page tunnel helper it wrote.
+# The setup script version that set this node up. Prints nothing when the setup
+# script never ran here (a node set up by hand): then there is nothing to update,
+# even if a copy of the script was downloaded (for example to run --check).
+# Prints "older" when it ran but an old version that did not save its number.
 setup_version_here() {
-  local d f v best="" dirs="${CHECK_NODE_SETUP_DIRS:-}"
+  local d f v best="" ran=0 dirs="${CHECK_NODE_SETUP_DIRS:-}"
+  # 1. Setup 2.2.0 and later save their version.
+  f="$SETUP_STATE/version"
+  if [[ -f "$f" && -r "$f" ]]; then
+    v=$(head -c 32 "$f" 2>/dev/null | head -n 1 | tr -d '\r[:space:]')
+    if ver_ok "$v"; then echo "$v"; return 0; fi
+  fi
+  # 2. Older versions: signs that the setup script really ran here.
+  for f in "$WG_DIR"/*.conf.before-setup; do [[ -f "$f" ]] && ran=1; done
+  for f in "$WG_DIR"/*.conf; do [[ -f "$f" ]] && grep -q 'asl3-44net-tailscale-rules' "$f" 2>/dev/null && ran=1; done
   if [[ -z "$dirs" ]]; then
     dirs="/root $PWD"
     if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" =~ ^[A-Za-z0-9._-]+$ && -d "/home/$SUDO_USER" ]]; then dirs="/home/$SUDO_USER $dirs"; fi
@@ -111,9 +123,13 @@ setup_version_here() {
   f="${CHECK_NODE_NM_DISPATCH:-$NM_DISPATCH}"
   if [[ -f "$f" && -r "$f" ]]; then
     v=$(head -n 3 "$f" 2>/dev/null | sed -n 's/^# Written by setup-44net-tailscale\.sh \([0-9][0-9.]*[0-9]\)\..*/\1/p' | head -n 1)
-    if ver_ok "$v" && { [[ -z "$best" ]] || ver_gt "$v" "$best"; }; then best="$v"; fi
+    if ver_ok "$v"; then
+      ran=1
+      { [[ -z "$best" ]] || ver_gt "$v" "$best"; } && best="$v"
+    fi
   fi
-  echo "$best"
+  (( ran )) || return 0              # set up by hand: no setup version to compare
+  echo "${best:-older}"
 }
 check_updates() {
   [[ -n "${NO_UPDATE_CHECK:-}" ]] && return 0
@@ -133,9 +149,13 @@ check_updates() {
     echo "    cd ~ && curl -fLO ${GH_RAW}/check-node.sh && sudo bash check-node.sh"
   fi
   mine=$(setup_version_here)
-  if ver_ok "$gv" && ver_ok "$mine" && ver_gt "$gv" "$mine"; then
+  if ver_ok "$gv" && { [[ "$mine" == older ]] || { ver_ok "$mine" && ver_gt "$gv" "$mine"; }; }; then
     NEWER=1
-    echo "${C_PROB}NEWER VERSION: the 44Net + Tailscale setup script ${gv} is on GitHub (this node has ${mine}).${C_END}"
+    if [[ "$mine" == older ]]; then
+      echo "${C_PROB}NEWER VERSION: the 44Net + Tailscale setup script ${gv} is on GitHub (this node was set up with an older version).${C_END}"
+    else
+      echo "${C_PROB}NEWER VERSION: the 44Net + Tailscale setup script ${gv} is on GitHub (this node was set up with ${mine}).${C_END}"
+    fi
     echo "  What is new and how to update: ${GH_PAGE}#check-undo-update"
   fi
   return 0

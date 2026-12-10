@@ -34,7 +34,15 @@ Do these every time `setup-44net-tailscale.sh` changes.
    curl -fsSL "https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh?x=$(date +%s)" | sha256sum
    ```
 
-7. LAST: change `VERSION` to the new number (digits and dots only, one line, for example `1.0.1`).
+7. Run the upgrade and fresh-install tests on a throw-away Linux box (never on a node).
+   They set up a fake node with every older version (and one set up by hand), run the new
+   script over it twice, then `--undo`, and also try brand-new installs:
+
+   ```
+   sudo bash tests/test-setup-upgrade.sh
+   ```
+
+8. LAST: change `VERSION` to the new number (digits and dots only, one line, for example `1.0.1`).
 
 Never put a node number, call sign, key, password or address of your own in any of these files.
 

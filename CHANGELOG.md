@@ -3,6 +3,25 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-10 (2.2.0: safe over older versions and hand-built nodes; Check Node 1.4.0)
+Tested in a sandbox on a fake node set up by every older version (BUBBA's original, 1.0.0,
+1.0.2, 1.0.3, 1.2.0, 1.2.1, 2.0.0, 2.1.0), on a node set up by hand (like a car node: its own
+wg0 rules, its own firewall zone, a pasted clock fix), and on brand-new installs. Each run
+twice (nothing added twice) and then `--undo`. Two gaps found and fixed:
+- **setup-44net-tailscale.sh 2.2.0:** a file of your own that the script replaces (a
+  hand-pasted `clock-fix.conf` or cold-boot clock add-on, for example) is now copied first to
+  `/var/lib/asl3-44net-tailscale/saved/`, and `--undo` puts it back (before, `--undo` deleted
+  it). A hand-made `PostUp` line that also does other things (an `iptables` command, say) now
+  keeps those other commands; only the Tailscale and clock rule commands are taken out
+  (before, the whole line went). The script now saves its version number in
+  `/var/lib/asl3-44net-tailscale/version`. No firewall changes, as before.
+- **check-node.sh 1.4.0:** the red NEWER VERSION line for the setup script now shows only
+  when the setup script really set this node up. A node set up by hand, with a downloaded
+  copy of the script in the home folder (for example to run `--check`), no longer gets a red
+  line saying it "has" an old version. Wording is now "this node was set up with ...".
+- New test: `tests/test-setup-upgrade.sh`.
+- `firewall-44net.sh` unchanged.
+
 ## 2026-12-09 (2.1.0: clock set right after a cold boot; Check Node 1.3.0)
 Found on a real car node (Raspberry Pi 5, no clock battery, phone hotspot): after a cold
 boot the clock stayed 14 hours behind for over 12 minutes. The clock program
