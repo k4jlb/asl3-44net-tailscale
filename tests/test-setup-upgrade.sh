@@ -28,6 +28,7 @@ fail() { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 declare -A OLD=(
   [bubba]=a548bd2 [1.0.0]=9eb34fe [1.0.2]=1fa8874 [1.0.3]=3244d95
   [1.2.0]=8b1ab4e [1.2.1]=965707a [2.0.0]=8a2f658 [2.1.0]=4c96b90
+  [2.2.0]=8e70e78 [2.3.0]=930430f
 )
 mkdir -p "$T/old"
 HAVE_GIT=1
@@ -255,7 +256,7 @@ out=$(run_case fresh-wg0 '
   grep -q "FAIL" /var/lib/check.log && { echo "R bad --check FAIL after setup"; grep FAIL /var/lib/check.log; } || echo "R ok --check has no FAIL"
   bash "$CUR" --undo >/var/lib/undo.log 2>&1
   [[ "$(snapshot)" == "$orig" ]] && echo "R ok --undo puts every file back as it was" || { echo "R bad --undo left differences:"; diff <(echo "$orig") <(snapshot); }
-  [[ -z "$(rules)" ]] && echo "R ok --undo removed the rules" || { echo "R bad rules left after undo"; rules; }
+  [[ $(rules | wc -l) == 5 ]] && grep -q "stay active until you reboot" /var/lib/undo.log && echo "R ok --undo leaves the live rules until the reboot (tunnel is up)" || { echo "R bad live rules after undo:"; rules; }
 ')
 judge "fresh wg0" "$out"
 
@@ -271,7 +272,7 @@ out=$(run_case fresh-webpage '
   after1=$(snapshot); bash "$CUR" -y >/var/lib/run2.log 2>&1
   [[ "$(snapshot)" == "$after1" && $(rules | wc -l) == 5 ]] && echo "R ok second run changed nothing" || { echo "R bad second run changed something"; diff <(echo "$after1") <(snapshot) | head; rules; }
   bash "$CUR" --undo >/var/lib/undo.log 2>&1
-  [[ -z "$(rules)" ]] && echo "R ok --undo removed the rules" || echo "R bad rules left"
+  [[ $(rules | wc -l) == 5 ]] && grep -q "stay active until you reboot" /var/lib/undo.log && echo "R ok --undo leaves the live rules until the reboot (tunnel is up)" || { echo "R bad live rules after undo:"; rules; }
   ! [[ -e /etc/NetworkManager/dispatcher.d/90-asl3-44net-tailscale || -e /usr/local/sbin/asl3-clock-sync ]] && echo "R ok --undo removed the helpers" || echo "R bad helpers left"
 ')
 judge "fresh web page tunnel" "$out"
@@ -347,7 +348,7 @@ judge "hand-built node, mixed PostUp line" "$out"
 if (( ! HAVE_GIT )); then
   fail "older versions not found in git history (run from a git clone)"
 else
-  for v in bubba 1.0.0 1.0.2 1.0.3 1.2.0 1.2.1 2.0.0 2.1.0; do
+  for v in bubba 1.0.0 1.0.2 1.0.3 1.2.0 1.2.1 2.0.0 2.1.0 2.2.0 2.3.0; do
     out=$(run_case "up-$v" '
       fresh_net wg0; portal_conf wg0; public_dns; services tailscaled firewalld; enabled wg-quick@wg0
       mkdir -p /var/lib/fakefw/zone; touch /var/lib/fakefw/zone/allstarlink
@@ -372,7 +373,7 @@ else
         cmp -s /etc/wireguard/wg0.conf /var/lib/orig.conf && echo "R ok --undo: wg0.conf back to before the first run" || { echo "R bad --undo: wg0.conf differs from the original"; diff /var/lib/orig.conf /etc/wireguard/wg0.conf; }
         ts_after=$(cat /var/lib/fakefw/if/tailscale0 2>/dev/null || echo none)
         [[ "$ts_after" != tailnet ]] && echo "R ok --undo: tailscale0 out of the old tailnet zone ($ts_after)" || echo "R bad --undo left tailscale0 in tailnet"
-        [[ -z "$(rules)" ]] && echo "R ok --undo removed the rules" || { echo "R bad rules left after undo"; rules; }
+        [[ $(rules | wc -l) == 5 ]] && grep -q "stay active until you reboot" /var/lib/undo.log && echo "R ok --undo leaves the live rules until the reboot (tunnel is up)" || { echo "R bad live rules after undo:"; rules; }
         for f in /usr/local/sbin/asl3-clock-sync /etc/sysctl.d/90-asl3-disable-ipv6.conf /etc/systemd/system/wg-quick@wg0.service.d/clock-fix.conf; do
           [[ -e $f ]] && echo "R bad --undo left $f"; done
         echo "R ok --undo removed the script files"
@@ -393,6 +394,159 @@ else
   ')
   judge "upgrade web page tunnel from 2.0.0" "$out"
 fi
+
+# =============================================================================
+# 2.3.1: undo, restarting the tunnel by hand, small checks
+# =============================================================================
+# Real routes, as on a running node: Wi-Fi/Ethernet, Tailscale (its own rules and
+# table 52) and a 44Net full tunnel with the rules wg-quick adds. tun_up / tun_down
+# do what "wg-quick up" / "wg-quick down" do, with the PostUp / PreDown lines from
+# the .conf; svc_up / svc_down also run the systemd drop-in, like systemctl does.
+LIVE='
+  live_net() {
+    fresh_net wg0; ip link set peer44 up; ip link set peerts up; ip link set tailscale0 up
+    ip link add lan0 type veth peer name peerlan; ip link set peerlan up; ip link set lan0 up
+    ip addr add 192.168.5.2/24 dev lan0; ip route add default via 192.168.5.1
+    ip addr add 100.80.0.1/32 dev tailscale0; ip route add 100.64.0.0/10 dev tailscale0 table 52
+    ip rule add fwmark 0x80000/0xff0000 lookup main priority 5210; ip rule add lookup 52 priority 5270
+    ip addr add 44.27.143.244/24 dev wg0; ip link set wg0 up; ip route add default dev wg0 table 51820
+  }
+  hook() { sed -n "s/^$1 = //p" /etc/wireguard/wg0.conf | while read -r l; do bash -c "$l"; done; }
+  dropin() { sed -n "s/^$1=-//p" /etc/systemd/system/wg-quick@wg0.service.d/clock-fix.conf 2>/dev/null | while read -r l; do bash -c "$l" 2>/dev/null; done; }
+  wgrules() { ip rule add not fwmark 51820 table 51820; ip rule add table main suppress_prefixlength 0; }
+  tun_up()   { wgrules; hook PostUp; }
+  tun_down() { hook PreDown; ip rule del table 51820; ip rule del table main suppress_prefixlength 0; }
+  svc_up()   { tun_up; dropin ExecStartPost; }
+  svc_down() { tun_down; dropin ExecStopPost; }
+  dev_of()   { ip route get "$@" 2>/dev/null | grep -o "dev [a-z0-9]*" | head -1; }
+  routes() {  # $1 when; $2 = noclock: the clock rules are not expected
+    local bad=""
+    [[ "$(dev_of 100.80.0.2)" == "dev tailscale0" ]] || bad+="Tailscale goes $(dev_of 100.80.0.2); "
+    [[ "$(dev_of 203.0.113.9)" == "dev wg0" ]] || bad+="internet goes $(dev_of 203.0.113.9); "
+    [[ "$(dev_of 203.0.113.9 mark 0x80000)" == "dev lan0" ]] || bad+="Tailscale outer packets go $(dev_of 203.0.113.9 mark 0x80000); "
+    [[ "$(dev_of 192.168.5.7)" == "dev lan0" ]] || bad+="home network goes $(dev_of 192.168.5.7); "
+    if [[ "${2:-}" != noclock ]]; then
+      [[ "$(dev_of 203.0.113.9 ipproto udp dport 123)" == "dev lan0" ]] || bad+="time goes $(dev_of 203.0.113.9 ipproto udp dport 123); "
+      [[ "$(dev_of 203.0.113.9 ipproto udp dport 53)" == "dev lan0" ]] || bad+="DNS udp wrong; "
+      [[ "$(dev_of 203.0.113.9 ipproto tcp dport 53)" == "dev lan0" ]] || bad+="DNS tcp wrong; "
+    fi
+    [[ -z "$bad" ]] && echo "R ok $1: every kind of traffic takes the right way" || { echo "R bad $1: $bad"; ip rule; }
+  }
+'
+out=$(run_case live-restart "$LIVE"'
+  live_net; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0; wgrules
+  bash "$CUR" -y >/var/lib/run1.log 2>&1
+  routes "right after setup"
+  svc_down; [[ -z "$(rules)" ]] && echo "R ok stopping the service removes all 5 rules" || { echo "R bad left after stop:"; rules; }
+  svc_up; routes "after systemctl restart / a reboot"
+  tun_down; [[ -z "$(rules)" ]] && echo "R ok wg-quick down by hand removes all 5 rules" || { echo "R bad left after wg-quick down:"; rules; }
+  tun_up; routes "after wg-quick down and up by hand" noclock
+  bash "$CUR" --check >/var/lib/check.log 2>&1; grep -q "A reboot puts missing rules back" /var/lib/check.log && echo "R ok --check says how to get the clock rules back" || echo "R bad no hint"
+  svc_down; svc_up; routes "after the next service restart"
+  bash "$CUR" --undo >/var/lib/undo.log 2>&1; routes "after --undo, before the reboot"
+')
+judge "running node: routes and restarts" "$out"
+
+out=$(run_case tailscale-late "$LIVE"'
+  live_net; ip rule del priority 5210; ip rule del priority 5270
+  portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0; wgrules
+  bash "$CUR" -y >/var/lib/run1.log 2>&1; svc_down; svc_up
+  ip rule add fwmark 0x80000/0xff0000 lookup main priority 5210; ip rule add lookup 52 priority 5270
+  routes "44Net started before Tailscale"
+')
+judge "running node: other boot order" "$out"
+
+if (( HAVE_GIT )); then
+  for v in 2.0.0 2.1.0 2.2.0 2.3.0; do
+    [[ -s "$T/old/$v.sh" ]] || { fail "no old $v"; continue; }
+    out=$(run_case "live-$v" "$LIVE"'
+      live_net; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0
+      cp /etc/wireguard/wg0.conf /var/lib/orig.conf; wgrules
+      bash "$OLDDIR/'"$v"'.sh" -y >/var/lib/old.log 2>&1; svc_down; svc_up; routes "working node on '"$v"'"
+      before=$(ip rule); bash "$CUR" -y >/var/lib/run1.log 2>&1; echo "R $([[ $? == 0 ]] && echo ok || echo bad) update exit code"
+      [[ "$(ip rule | sort)" == "$(sort <<<"$before")" ]] && echo "R ok update leaves the live rules exactly as they were" || { echo "R bad live rules changed"; ip rule; }
+      routes "right after the update"
+      svc_down; ip rule del priority 5210; ip rule del priority 5270
+      ip rule add fwmark 0x80000/0xff0000 lookup main priority 5210; ip rule add lookup 52 priority 5270; svc_up
+      routes "after the reboot"; [[ $(rules | wc -l) == 5 ]] && echo "R ok all 5 rules, once each" || { echo "R bad rules"; rules; }
+    ')
+    judge "working node updated from $v" "$out"
+    out=$(run_case "undo-$v" '
+      fresh_net wg0; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0; cp /etc/wireguard/wg0.conf /var/lib/orig.conf
+      bash "$OLDDIR/'"$v"'.sh" -y >/var/lib/old.log 2>&1; bash "$CUR" --undo >/var/lib/undo.log 2>&1
+      cmp -s /etc/wireguard/wg0.conf /var/lib/orig.conf && echo "R ok same tunnel: original file back" || { echo "R bad differs"; diff /var/lib/orig.conf /etc/wireguard/wg0.conf; }
+    ')
+    judge "new --undo on a node set up by $v" "$out"
+  done
+fi
+
+# The tunnel was replaced after the first setup (seen on a real node): --undo must keep the new one.
+NEWKEY=TkVXS0VZTkVXS0VZTkVXS0VZTkVXS0VZTkVXS0VZTkU=
+out=$(run_case undo-new-tunnel '
+  fresh_net wg0; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0
+  bash "$CUR" -y >/var/lib/run1.log 2>&1; cp /etc/wireguard/wg0.conf.before-setup /var/lib/before
+  sed -i "s#^PrivateKey.*#PrivateKey = '"$NEWKEY"'#; s/44.27.143.244/44.99.99.9/; s/44.27.232.1:44000/44.27.228.1:44004/" /etc/wireguard/wg0.conf
+  sleep 1; bash "$CUR" --undo >/var/lib/undo.log 2>&1; echo "R $([[ $? == 0 ]] && echo ok || echo bad) undo exit code"
+  c=/etc/wireguard/wg0.conf
+  grep -q "'"$NEWKEY"'" $c && grep -q "44.99.99.9/24" $c && grep -q "44.27.228.1:44004" $c && echo "R ok new key, address and server kept" || { echo "R bad new tunnel lost"; cat $c; }
+  grep -qE "ip rule|asl3-44net" $c && { echo "R bad script lines left"; cat $c; } || echo "R ok script lines are out"
+  grep -q "^DNS = 44.0.0.1" $c && echo "R ok DNS line back on" || echo "R bad DNS line"
+  cmp -s $c.before-setup /var/lib/before && echo "R ok old copy still there, untouched" || echo "R bad old copy changed"
+  [[ $(stat -c %a $c) == 600 ]] && echo "R ok still private (600)" || echo "R bad mode $(stat -c %a $c)"
+  wg-quick strip $c >/dev/null && echo "R ok wg-quick accepts it" || echo "R bad strip"
+  s1=$(sha256sum < $c); bash "$CUR" --undo >/dev/null 2>&1; [[ "$(sha256sum < $c)" == "$s1" ]] && echo "R ok second --undo changes nothing" || echo "R bad second undo changed it"
+  bash "$CUR" -y >/dev/null 2>&1; grep -q "'"$NEWKEY"'" $c && [[ $(grep -c "^PostUp" $c) == 1 ]] && echo "R ok setup again works on the new tunnel" || echo "R bad setup again"
+')
+judge "undo after the tunnel was replaced" "$out"
+
+out=$(run_case undo-name '
+  fresh_net wg0; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0
+  sed -i "s/^Endpoint.*/Endpoint = gw.example.net:44000/" /etc/wireguard/wg0.conf; cp /etc/wireguard/wg0.conf /var/lib/orig.conf
+  bash "$CUR" -y >/dev/null 2>&1; grep -q "^Endpoint = 203.0.113.7:44000" /etc/wireguard/wg0.conf && echo "R ok server name swapped for its IP" || echo "R bad no IP"
+  cp /etc/wireguard/wg0.conf /var/lib/set.conf
+  bash "$CUR" --undo >/dev/null 2>&1; cmp -s /etc/wireguard/wg0.conf /var/lib/orig.conf && echo "R ok --undo brings the server name back" || echo "R bad name not back"
+  cp /var/lib/set.conf /etc/wireguard/wg0.conf; sed -i "s/203.0.113.7/198.51.100.4/" /etc/wireguard/wg0.conf
+  bash "$CUR" --undo >/dev/null 2>&1; grep -q "^Endpoint = 198.51.100.4:44000" /etc/wireguard/wg0.conf && echo "R ok a server you changed yourself is kept" || echo "R bad changed server lost"
+')
+judge "undo with a server name" "$out"
+
+out=$(run_case undo-down '
+  fresh_net wg0; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0
+  bash "$CUR" -y >/dev/null 2>&1; ip link del wg0
+  bash "$CUR" --undo >/var/lib/undo.log 2>&1; [[ -z "$(rules)" ]] && echo "R ok tunnel down: --undo removes the rules at once" || { echo "R bad rules left"; rules; }
+')
+judge "undo with the tunnel down" "$out"
+
+out=$(run_case crlf '
+  fresh_net wg0; portal_conf wg0; public_dns; services tailscaled; sed -i "s/\$/\r/" /etc/wireguard/wg0.conf; before=$(sha256sum < /etc/wireguard/wg0.conf)
+  bash "$CUR" -y >/var/lib/run.log 2>&1; grep -q "Windows line endings" /var/lib/run.log && [[ "$(sha256sum < /etc/wireguard/wg0.conf)" == "$before" ]] && echo "R ok says what is wrong, changes nothing" || { echo "R bad"; tail -3 /var/lib/run.log; }
+  bash -c "$(grep -o "sed -i .*" /var/lib/run.log)"; bash "$CUR" -y >/var/lib/run.log 2>&1 && grep -q "^PostUp" /etc/wireguard/wg0.conf && echo "R ok the command it shows fixes it" || { echo "R bad fix command"; tail -3 /var/lib/run.log; }
+')
+judge "tunnel file saved on Windows" "$out"
+
+out=$(run_case second-tunnel '
+  fresh_net wg44net; portal_conf wg0; public_dns; services tailscaled NetworkManager; enabled wg-quick@wg0
+  bash "$CUR" -y >/var/lib/run.log 2>&1; grep -q "another 44Net tunnel, wg0" /var/lib/run.log && grep -qx "wg-quick@wg0" /var/lib/fake/enabled && echo "R ok setup warns about the old wg0, changes nothing on it" || echo "R bad no warning"
+  bash "$CUR" --check >/var/lib/check.log 2>&1; grep -q "another 44Net tunnel, wg0" /var/lib/check.log && echo "R ok --check warns too" || echo "R bad check"
+  sed -i "/wg-quick@wg0/d" /var/lib/fake/enabled; bash "$CUR" --check >/var/lib/check.log 2>&1; grep -q "another 44Net" /var/lib/check.log && echo "R bad warns with wg0 off" || echo "R ok no warning once wg0 is off"
+')
+judge "old wg0 beside the web page tunnel" "$out"
+
+# firewall-44net.sh with firewalld (stand-in): the port it opens must be the one in use.
+for c in "4569 1667" "4570 1700"; do
+  out=$(run_case "fwport" '
+    set -- '"$c"'; fresh_net wg0; portal_conf wg0; services tailscaled firewalld; enabled wg-quick@wg0
+    mkdir -p /etc/asterisk; echo "bindport = $1    ; bindport and bindaddr" >/etc/asterisk/iax.conf; echo "port = $2" >/etc/asterisk/voter.conf
+    echo "load => chan_voter.so" >/etc/asterisk/modules.conf
+    mkdir /usr/local/fb; sed "s/^  --get-default-zone).*/&\n  --get-services) echo \"echolink iax2 rtcm ssh\" ;;/" "$STUBS/firewall-cmd" >/usr/local/fb/firewall-cmd; chmod +x /usr/local/fb/firewall-cmd
+    export PATH=/usr/local/fb:$PATH; printf "\n\ny\n" | bash "${CUR%/*}/firewall-44net.sh" >/var/lib/fw.log 2>&1
+    z=$(sort /var/lib/fakefw/zone/44NetConnect | tr "\n" ","); want="svc iax2,svc rtcm,"; [[ $1 == 4569 ]] || want="port $2/udp,port $1/udp,"
+    [[ "$z" == "$want" ]] && echo "R ok opens $z" || { echo "R bad wanted $want got $z"; cat /var/lib/fw.log; }
+    bash "$CUR" --check >/var/lib/check.log 2>&1; [[ $1 != 4570 ]] || ! grep -q "also opens:.*4570" /var/lib/check.log && echo "R ok setup --check accepts that AllStar port" || echo "R bad check complains"
+    printf "\ny\n" | bash "${CUR%/*}/firewall-44net.sh" >/var/lib/fw2.log 2>&1; grep -q "Nothing to change" /var/lib/fw2.log && echo "R ok second run: nothing to change" || echo "R bad second run"
+  ')
+  judge "firewall ports $c" "$out"
+done
 
 echo
 echo "setup upgrade/fresh tests: ${PASS} passed, ${FAIL} failed"

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # check-node.sh : is my AllStarLink node healthy?
-# Part of k4jlb/asl3-44net-tailscale. Maintained by K4JLB.
+# https://github.com/k4jlb/asl3-check-node  Maintained by K4JLB.
+# (It started in k4jlb/asl3-44net-tailscale and now has its own page.)
 #
 # LOOKS ONLY. It changes nothing on your node: no files, no settings, no
 # firewall, no restarts. Safe to run any time, as often as you like.
@@ -33,12 +34,13 @@
 #            change no files. Firewall and setup problems are reported only, with
 #            the README step that fixes them. This check never runs any fix itself.
 # On a terminal: OK is green, NOTE yellow, PROBLEM red. Set NO_COLOR=1 for none.
-# At the top, a red NEWER VERSION line shows when GitHub has a newer Check Node
-# or a newer setup script than this node has (NO_UPDATE_CHECK=1 to skip).
+# At the top, a red NEWER VERSION line shows when GitHub has a newer Check Node,
+# or a newer 44Net + Tailscale setup script than the one that set up this node
+# (NO_UPDATE_CHECK=1 to skip).
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
-SCRIPT_VERSION="1.4.0"
+SCRIPT_VERSION="1.7.0"
 
 # Where to look (can be pointed elsewhere for testing only).
 WG_DIR="${CHECK_NODE_WG_DIR:-/etc/wireguard}"
@@ -72,12 +74,12 @@ undo_() { echo "  ${C_NOTE}  To go back to where you were (only if needed):${C_E
 # Bigger fixes are never printed as commands: the check only says what is wrong and
 # which README step fixes it, so a working node is never changed by a pasted line.
 fix_setup() {
-  more "Run the setup script, README step 3 on the GitHub page:"
+  more "Run the 44Net + Tailscale setup script, Step 3 on its GitHub page:"
   echo "           https://github.com/k4jlb/asl3-44net-tailscale"
   echo "           It shows what it will change and asks first, keeps a backup, and has --undo."
 }
 fix_firewall() {
-  more "Your choice how to fix it. The optional firewall helper, README step 4 on the GitHub page:"
+  more "Your choice how to fix it. The optional firewall helper, Step 4 on the 44Net + Tailscale GitHub page:"
   echo "           https://github.com/k4jlb/asl3-44net-tailscale"
   echo "           It first shows what it would change without changing anything, makes a backup,"
   echo "           asks before each change, and has a remove option. Or close them yourself."
@@ -86,16 +88,18 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 # ------------------------------------------------------------------------------
 # Is a newer version on GitHub? Reads two tiny version numbers from GitHub (the
-# VERSION file and the top of check-node.sh). Downloads nothing else, installs
+# top of check-node.sh on this tool's page, and the 44Net + Tailscale setup
+# script's VERSION file, which only matters if that script set up this node). Downloads nothing else, installs
 # nothing, saves nothing, sends nothing about this node. Gives up after 5 seconds
 # and says nothing at all when GitHub cannot be reached. NO_UPDATE_CHECK=1 skips it.
 # ------------------------------------------------------------------------------
-GH_RAW="${CHECK_NODE_GH_RAW:-https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main}"
-GH_PAGE="https://github.com/k4jlb/asl3-44net-tailscale"
+GH_RAW="${CHECK_NODE_GH_RAW:-https://raw.githubusercontent.com/k4jlb/asl3-check-node/main}"   # Check Node itself
+SETUP_RAW="${CHECK_NODE_SETUP_RAW:-https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main}"   # the setup script
+SETUP_PAGE="https://github.com/k4jlb/asl3-44net-tailscale"
 NEWER=0
 ver_ok() { [[ "$1" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; }
 ver_gt() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" == "$1" ]]; }
-gh_get() { curl -fsS --max-time 5 --connect-timeout 3 --max-filesize 65536 -A asl3-44net-tailscale-check "$@" 2>/dev/null; }
+gh_get() { curl -fsS --max-time 5 --connect-timeout 3 --max-filesize 65536 -A asl3-check-node "$@" 2>/dev/null; }
 # The setup script version that set this node up. Prints nothing when the setup
 # script never ran here (a node set up by hand): then there is nothing to update,
 # even if a copy of the script was downloaded (for example to run --check).
@@ -136,7 +140,7 @@ check_updates() {
   have curl || return 0
   local out gv="" gc="" mine k v
   # both questions at the same time, so the longest wait is about 5 seconds
-  out=$( { ( printf 'V %s\n' "$(gh_get "$GH_RAW/VERSION" | head -c 64 | head -n 1 | tr -d '\r[:space:]')" ) &
+  out=$( { ( printf 'V %s\n' "$(gh_get "$SETUP_RAW/VERSION" | head -c 64 | head -n 1 | tr -d '\r[:space:]')" ) &
            ( printf 'C %s\n' "$(gh_get -r 0-4095 "$GH_RAW/check-node.sh" | sed -n 's/^SCRIPT_VERSION="\([0-9.]*\)".*/\1/p' | head -n 1)" ) &
            wait; } 2>/dev/null )
   while read -r k v; do
@@ -156,7 +160,9 @@ check_updates() {
     else
       echo "${C_PROB}NEWER VERSION: the 44Net + Tailscale setup script ${gv} is on GitHub (this node was set up with ${mine}).${C_END}"
     fi
-    echo "  What is new and how to update: ${GH_PAGE}#check-undo-update"
+    echo "  What is new and how to update: ${SETUP_PAGE}#what-is-new-and-how-to-update"
+    echo "  To update, cut and paste this in terminal (it shows its changes and asks before changing anything):"
+    echo "    ${C_RUN}cd ~ && curl -fLO https://raw.githubusercontent.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale.sh && sha256sum setup-44net-tailscale.sh && sudo bash setup-44net-tailscale.sh${C_END}"
   fi
   return 0
 }
@@ -413,7 +419,7 @@ check_together() {
     ok "Tailscale is kept out of the 44Net tunnel (rules 4900 and 5000)"
   fi
   if (( cmiss )); then
-    note "power-cut clock fix (rules 5001-5003) is not in place. Running the latest setup-44net-tailscale.sh adds it."
+    note "power-cut clock fix (rules 5001-5003) is not in place. Running the latest setup-44net-tailscale.sh adds it (Step 3 on https://github.com/k4jlb/asl3-44net-tailscale)."
   else
     ok "power-cut clock fix is in place (rules 5001-5003)"
   fi
@@ -661,12 +667,57 @@ check_clock() {
     more "This node sets its clock with a different time program than the usual one. This shows the clock:"
     look_ "timedatectl"
   fi
+  if [[ "${up:-}" =~ ^[0-9]+$ ]]; then
+    note "this node has been running for $(fmt_dur "$up") (started $(date -d "@$(( $(date +%s) - up ))" '+%Y-%m-%d %H:%M' 2>/dev/null))"
+  fi
   if systemctl is-enabled --quiet asl3-clock-sync 2>/dev/null; then
     ok "cold-boot clock helper is installed (asl3-clock-sync)"
     clock_helper_log
   elif (( HAS_44 )); then
-    note "cold-boot clock helper (asl3-clock-sync) is not installed. Running the latest setup-44net-tailscale.sh adds it."
+    note "cold-boot clock helper (asl3-clock-sync) is not installed. Running the latest setup-44net-tailscale.sh adds it (Step 3 on https://github.com/k4jlb/asl3-44net-tailscale)."
   fi
+}
+
+# How far behind the clock was when the node started, in seconds (0 if not known or small).
+# The helper's record is read twice: with the clock's own dates (they are wrong until the clock
+# is set) and with seconds since start-up (always right). Real time passed between the first
+# line and "clock synchronized" minus the seconds since start-up that passed = how far behind.
+clock_behind() {
+  local lu lm u0="" m0="" us="" ms="" line a b
+  lu=$(journalctl -b -u asl3-clock-sync -o short-unix --no-pager -q 2>/dev/null | tail -n 400)
+  lm=$(journalctl -b -u asl3-clock-sync -o short-monotonic --no-pager -q 2>/dev/null | tail -n 400)
+  local -a U=() M=()
+  while IFS= read -r line; do [[ "$line" =~ ^([0-9]+)\.[0-9]+[[:space:]] ]] && U+=("${BASH_REMATCH[1]}|$line"); done <<<"$lu"
+  while IFS= read -r line; do [[ "$line" =~ ^\[[[:space:]]*([0-9]+)\.[0-9]+\][[:space:]] ]] && M+=("${BASH_REMATCH[1]}|$line"); done <<<"$lm"
+  (( ${#U[@]} > 0 && ${#U[@]} == ${#M[@]} )) || { echo -1; return; }
+  u0=${U[0]%%|*}; m0=${M[0]%%|*}
+  for a in "${!U[@]}"; do
+    [[ "${U[$a]}" == *"clock synchronized:"* ]] && { us=${U[$a]%%|*}; ms=${M[$a]%%|*}; }
+  done
+  [[ -n "$us" && -n "$ms" ]] || { echo -1; return; }
+  b=$(( (us - u0) - (ms - m0) ))
+  (( b < 0 )) && b=0
+  echo "$b"
+}
+# Seconds in plain words: "27 seconds", "40 minutes 10 seconds", "17 hours 20 minutes 25 seconds",
+# "1 day 2 hours 3 minutes 4 seconds". Units that are zero are left out.
+fmt_dur() {
+  local t="$1" d h m sec out=""
+  d=$(( t / 86400 )); h=$(( t % 86400 / 3600 )); m=$(( t % 3600 / 60 )); sec=$(( t % 60 ))
+  (( d )) && out+="$d day$( (( d == 1 )) || echo s) "
+  (( h )) && out+="$h hour$( (( h == 1 )) || echo s) "
+  (( m )) && out+="$m minute$( (( m == 1 )) || echo s) "
+  (( sec || t == 0 )) && out+="$sec second$( (( sec == 1 )) || echo s) "
+  echo "${out% }"
+}
+clock_behind_note() {   # $1 = seconds behind
+  local b="$1"
+  (( b >= 0 )) || return 0                                   # not known: say nothing
+  if (( b < 10 )); then
+    note "when the node started, its clock was already right (it was off only a moment, or this node has a clock battery)"
+    return 0
+  fi
+  note "when the node started, its clock was about $(fmt_dur "$b") behind (normal with no clock battery: the clock starts where it stopped, so this is about how long the node was off)"
 }
 
 # What the cold-boot clock helper did since this start-up, from its own record
@@ -674,11 +725,13 @@ check_clock() {
 # clock line above already says whether the time is right.
 clock_helper_log() {
   have journalctl || return 0
-  local log line ts msg n=0 lines=0 net_ts="" sync_ts="" idle=0 gaveup=0 secs
-  log=$(journalctl -b -u asl3-clock-sync -o short-unix --no-pager -q 2>/dev/null | tail -n 400)
+  local log line ts msg n=0 lines=0 net_ts="" sync_ts="" idle=0 gaveup=0 secs behind=-1
+  # Seconds since start-up ("[  12.345678]"), NOT the clock's date and time: on a node with
+  # no clock battery the clock jumps by hours when it is set, which would give a wrong answer.
+  log=$(journalctl -b -u asl3-clock-sync -o short-monotonic --no-pager -q 2>/dev/null | tail -n 400)
   while IFS= read -r line; do
-    ts=${line%%[ .]*}
-    [[ "$ts" =~ ^[0-9]+$ ]] || continue   # skips "-- No entries --" and the like
+    [[ "$line" =~ ^\[[[:space:]]*([0-9]+)\.[0-9]+\][[:space:]] ]] || continue   # skips "-- No entries --" and the like
+    ts=${BASH_REMATCH[1]}
     lines=$((lines+1))
     msg=${line#*: }
     case "$msg" in
@@ -689,12 +742,14 @@ clock_helper_log() {
       *"after 2 hours"*) gaveup=1 ;;
     esac
   done <<<"$log"
+  (( ! idle )) && [[ -n "$sync_ts" ]] && behind=$(clock_behind)
   if (( idle )); then
     note "the clock helper had nothing to do on this start-up (this node does not use systemd-timesyncd)"
   elif [[ -n "$sync_ts" && -n "$net_ts" ]]; then
     secs=$(( sync_ts - net_ts + 5 ))   # the helper waits 5 seconds after the network comes up
     (( secs < 0 )) && secs=0
-    ok "on this start-up the clock was set ${secs} seconds after the network came up (helper asked for the time ${n} time$( (( n == 1 )) || echo s))"
+    ok "on this start-up the clock was set $(fmt_dur "$secs") after the network came up (helper asked for the time ${n} time$( (( n == 1 )) || echo s))"
+    clock_behind_note "$behind"
   elif [[ -n "$sync_ts" ]]; then
     ok "on this start-up the clock was already right when the helper looked (it had nothing to do)"
   elif (( gaveup )); then
@@ -735,7 +790,7 @@ summary() {
 while (( $# )); do
   case "$1" in
     --version)     echo "$SCRIPT_VERSION"; exit 0 ;;
-    -h|--help)     sed -n '2,32p' "$0" 2>/dev/null || echo "See https://github.com/k4jlb/asl3-44net-tailscale"; exit 0 ;;
+    -h|--help)     sed -n '2,39p' "$0" 2>/dev/null || echo "See https://github.com/k4jlb/asl3-check-node"; exit 0 ;;
     --interface)   shift; WANT_IF="${1:-}" ;;
     --interface=*) WANT_IF="${1#*=}" ;;
     *) echo "Unknown option '$1' (use --interface NAME, --version or --help)" >&2; exit 2 ;;

@@ -1,7 +1,7 @@
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
-Version 2.3.0. Maintained by K4JLB.
+Version 2.3.1. Maintained by K4JLB.
 
 Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address) and
 **Tailscale** (your private remote access) work side by side on an AllStarLink 3 (ASL3) node,
@@ -98,7 +98,7 @@ Then paste the `tailscale status` box above again.
 > ```
 
 It prints a fingerprint (a long line of letters and numbers). It should be exactly:
-`07923e028a6edec7571555277641a62209dbe760bb225bbd5f87d165d77f8f8e`
+`58c3ce7b80c8ded7597cd7b345110ee1b7c035cb9191db6f235789ad7cea1089`
 
 Then it shows what it will change and asks **Continue? [y/N]**. Type **y** to go on
 (or **n** if the fingerprint did not match).
@@ -160,7 +160,7 @@ sudo reboot
 > ```
 
 The fingerprint it prints should be exactly:
-`450870fe74e093007afa7d0af1f51b81d0185592244e3755641fd7e18cd13260`
+`8cc5aabc3412004979fe9c8aaff3c5444fcf0c64a8fad93bd8b5d7cbb690ab66`
 If it does not match, stop here.
 
 **If you like what it showed, run it for real.** Press **Enter** to keep the firewall it
@@ -217,7 +217,7 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > problem with your node. The line tells you what to paste to update.
 >
 > The fingerprint and more about Check Node are on [its own page](https://github.com/k4jlb/asl3-check-node).
-> (The old `check-node.sh` on this page still works, but new versions come out there.)
+> (The `check-node.sh` on this page is only a copy, for older links. New versions come out there.)
 
 ---
 
@@ -236,13 +236,15 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > and leaves your firewall alone. Then reboot, wait 3 minutes, and run
 > [Step 5: Test your node](#step-5-test-your-node-check-node).
 >
-> **What is new in 2.3.0:**
+> **What is new in 2.3.1** (small fixes; a node that works now keeps working the same way):
 >
-> - At the very end, the setup script asks if you also want the optional firewall (Step 4)
->   now. Enter = no.
-> - The page is now simple numbered steps, with colored boxes.
+> - **Undo is safer.** It keeps your present 44Net address, keys and server if you changed them
+>   after the first setup, and it no longer cuts a Tailscale login.
+> - Stopping and starting the tunnel by hand (`wg-quick down`, then `up`) no longer sends
+>   Tailscale into the 44Net tunnel.
+> - The firewall script (1.2.1) opens the right port when AllStar is not on 4569.
 >
-> Earlier: 2.2.0 is safe over any older version or a node set up by hand. 2.1.0 added the
+> Earlier: 2.3.0 asks at the very end if you also want the optional firewall. 2.2.0 is safe over any older version or a node set up by hand. 2.1.0 added the
 > clock helper that sets the clock right after power-up. Full list:
 > [CHANGELOG.md](CHANGELOG.md).
 >
@@ -257,8 +259,13 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > [!CAUTION]
 > ## Undo (DO NOT RUN NOW)
 >
-> **🛑 DO NOT RUN NOW. Undo everything the setup script did, only if you want to undo.
-> Paste these one at a time:**
+> **🛑 DO NOT RUN NOW. Undo everything the setup script did, only if you want to undo.**
+>
+> **After the reboot, Tailscale may not work while 44Net is on.** First make sure you can reach
+> the node another way (at the node, or over your home network). If your copy of the script is
+> older than 2.3.1, download it again first (last box below).
+>
+> **Paste these one at a time:**
 >
 > ```
 > sudo bash setup-44net-tailscale.sh --undo
