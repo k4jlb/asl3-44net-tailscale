@@ -3,6 +3,30 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-25 (2.3.1: safer undo and restarts; firewall-44net.sh 1.2.1)
+Found in a code review. Everyday running and rebooting were not affected.
+- **setup-44net-tailscale.sh 2.3.1:**
+  - `--undo` no longer brings back an old tunnel. If the address, keys or server in the
+    tunnel's `.conf` were changed after the first setup, it only takes this script's lines out
+    (backup made first) and leaves the rest as it is now. Before, it put the first-run copy back
+    over it, with no backup.
+  - `--undo` leaves the live routing rules until the reboot while the tunnel is up. Before, it
+    could cut the Tailscale login it was typed in. It also warns that Tailscale may not work
+    after the reboot.
+  - `wg-quick down` and `wg-quick up` by hand no longer send Tailscale into the tunnel: the
+    tunnel's `PreDown` line now also clears the clock rules (5001-5003). Left behind, they made
+    wg-quick put its own rules ahead of rule 5000.
+  - A tunnel file saved with Windows line endings is named as such, with the fix.
+  - Setup and `--check` warn when a second 44Net tunnel is also set to start at boot.
+  - `--check` accepts AllStar's own port when it is not 4569.
+- **firewall-44net.sh 1.2.1:** with AllStar not on 4569, or VOTER not on 1667, it now opens the
+  port really in use (before, it opened the normal one). With your own nftables rules, it says
+  that they still count and can block AllStar.
+- `check-node.sh` here is now a copy of 1.7.0 from its own page, k4jlb/asl3-check-node.
+- Help pages: undo by hand checks for an old tunnel first; your own `PostUp` commands are kept.
+- Tests: updating a working node from 2.0.0 - 2.3.0 with real routes, undo after a tunnel change,
+  restarts by hand, other ports.
+
 ## 2026-12-10 (2.3.0: offers the optional firewall at the end)
 - **setup-44net-tailscale.sh 2.3.0:** at the very end of a setup run it asks one question, in
   green: "Also set up the optional firewall for your 44Net address now? (y/N)".

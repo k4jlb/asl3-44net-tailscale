@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for check-node.sh. Run as root on any Linux box (NOT needed on a node).
+# Tests for check-node.sh (k4jlb/asl3-check-node). Run on any Linux box (NOT needed on a node).
 # Every system command the check uses (ip, wg, tailscale, asterisk, systemctl,
 # firewall-cmd, nmcli, curl, getent, ufw, nft, iptables) is replaced by a small
 # stand-in, so each test fakes one kind of node. Nothing real is looked at or changed.
@@ -90,8 +90,9 @@ cat >"$STUBS/curl" <<'S'
 # F_GHVER / F_GHCN: version numbers "on GitHub" (VERSION file / check-node.sh); empty = GitHub not reachable
 u="${!#}"
 case "$u" in
-  */VERSION) [[ -n "${F_GHVER:-}" ]] || exit 6; echo "$F_GHVER" ;;
-  */check-node.sh) [[ -n "${F_GHCN:-}" ]] || exit 6; printf '#!/usr/bin/env bash\n# x\nSCRIPT_VERSION="%s"\n' "$F_GHCN" ;;
+  # Check Node must come from its own page; the setup version from the 44Net + Tailscale page.
+  */k4jlb/asl3-44net-tailscale/main/VERSION) [[ -n "${F_GHVER:-}" ]] || exit 6; echo "$F_GHVER" ;;
+  */k4jlb/asl3-check-node/main/check-node.sh) [[ -n "${F_GHCN:-}" ]] || exit 6; printf '#!/usr/bin/env bash\n# x\nSCRIPT_VERSION="%s"\n' "$F_GHCN" ;;
   *) echo -n "${F_PUBIP:-}" ;;
 esac
 S
@@ -109,10 +110,10 @@ echo "Status: active"
 echo; echo "To                         Action      From"; echo "--                         ------      ----"
 printf '%b\n' "$F_UFW"
 S
-# F_JOURNAL: what "journalctl -b -u asl3-clock-sync -o short-unix" prints
+# F_JOURNAL_U: the same record with "-o short-unix" (the clock's own dates). F_JOURNAL: what "journalctl -b -u asl3-clock-sync -o short-monotonic" prints
 cat >"$STUBS/journalctl" <<'S'
 #!/bin/bash
-printf '%b' "${F_JOURNAL:-}"
+if [[ "$*" == *short-unix* ]]; then printf '%b' "${F_JOURNAL_U:-}"; else printf '%b' "${F_JOURNAL:-}"; fi
 S
 # F_SS: lines in "ss -H -tuln -p" form
 cat >"$STUBS/ss" <<'S'
@@ -131,7 +132,7 @@ run_check() {   # $1 test dir with etc/wireguard; rest: extra args
   for n in bash awk grep sed sort tail head tr date basename printf cat; do
     [[ -e "$p/$n" ]] || ln -s "$(command -v $n)" "$p/$n"
   done
-  OUT=$(PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" CHECK_NODE_STATE_DIR="${F_STATE:-$T/nostate}" bash "$SCRIPT" "$@" 2>&1); RC=$?
+  OUT=$(CHECK_NODE_UPTIME="${CHECK_NODE_UPTIME:-99999}" PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" CHECK_NODE_STATE_DIR="${F_STATE:-$T/nostate}" bash "$SCRIPT" "$@" 2>&1); RC=$?
 }
 expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   local name="$1"; shift; local ok=1 pat
@@ -144,7 +145,7 @@ expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   if (( ok )); then pass "$name"; else fail "$name"; echo "$OUT" | sed 's/^/      | /'; fi
 }
 mkwg() { local d="$T/wg.$RANDOM"; mkdir -p "$d"; for n in "$@"; do printf '[Interface]\nAddress = 44.1.2.3/32\nPrivateKey = x\n' >"$d/$n.conf"; done; echo "$d"; }
-reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH F_STATE; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC F_JOURNAL CHECK_NODE_UPTIME; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
+reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH F_STATE; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC F_JOURNAL F_JOURNAL_U CHECK_NODE_UPTIME; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
 good_all() {
   export F_UP="wg0 tailscale0" F_ADDR44="wg0 44.1.2.3/32" F_RULES=1 F_CLOCK=1 F_HS=30 \
     F_ACTIVE="asterisk tailscaled firewalld" F_REG=1 F_TSLOGIN=1 F_PUBIP=44.1.2.3 F_ZONE_SVC="iax2 echolink rtcm"
@@ -178,7 +179,7 @@ expect "44Net only: no PROBLEM, rules not asked for" "+0 PROBLEM" "+AllStar and 
 # 6. Both, but routing rules missing, IPv6 on, extra services open on 44Net
 reset_env; good_all; export F_RULES=0 F_CLOCK=0 F_V6=1 F_ZONE_SVC="iax2 cockpit http"
 run_check "$(mkwg wg0)"
-expect "problems found and explained (report only, no setup/firewall commands)" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+README step 4" "+Run the setup script, README step 3" "+3 PROBLEM" "+Wait at least 3 minutes" "+3 PROBLEMS FOUND" "-firewall-cmd --" "-Cut and paste" "-curl -fLO" "-tar -c"
+expect "problems found and explained (report only, no setup/firewall commands)" "+PROBLEM  the rules that keep Tailscale out" "+NOTE     power-cut clock fix" "+PROBLEM  IPv6 is on" "+open to the WHOLE INTERNET for:" "+- cockpit: Cockpit" "+- http: web pages" "+Step 4 on the 44Net \+ Tailscale GitHub page" "+Run the 44Net \+ Tailscale setup script, Step 3 on its GitHub page" "+3 PROBLEM" "+Wait at least 3 minutes" "+3 PROBLEMS FOUND" "-firewall-cmd --" "-Cut and paste" "-curl -fLO" "-tar -c"
 [[ $RC == 1 ]] && pass "problem exit code 1" || fail "problem exit code $RC"
 
 # 7. Tunnel down, old handshake, not registered, Tailscale logged out, DNS broken
@@ -205,7 +206,7 @@ expect "--interface unknown name" "+no 44Net tunnel named 'nope'"
 
 # 10. No firewall with 44Net is a PROBLEM
 reset_env; good_all; export F_ACTIVE="asterisk tailscaled"; run_check "$(mkwg wg0)"
-expect "no firewall with 44Net" "+PROBLEM  NO FIREWALL found" "+README step 4" "-firewall-44net.sh --"
+expect "no firewall with 44Net" "+PROBLEM  NO FIREWALL found" "+Step 4 on the 44Net \+ Tailscale GitHub page" "-firewall-44net.sh --"
 export F_SS="tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:((\"sshd\",pid=1,fd=3))\ntcp LISTEN 0 128 127.0.0.1:5038 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\nudp UNCONN 0 0 0.0.0.0:4569 0.0.0.0:* users:((\"asterisk\",pid=2,fd=3))\ntcp LISTEN 0 128 [::]:9090 [::]:* users:((\"systemd\",pid=1,fd=3))\ntcp LISTEN 0 128 100.64.0.9:80 0.0.0.0:* users:((\"apache2\",pid=3,fd=3))\n"
 run_check "$(mkwg wg0)"
 expect "no firewall: listening programs listed" "+answer anyone on the internet" "+- 22/tcp +SSH, remote log-in to the node +\\[program: sshd\\]" "+- 9090/tcp +Cockpit" "-5038/tcp" "-4569" "-80/tcp"
@@ -222,7 +223,7 @@ expect "node number wording and NOTE explained" "+NOTE     AllStar node number o
 
 # 10b. firewalld zone that also holds Wi-Fi: reported, no commands
 reset_env; good_all; export F_ZONE_SVC="iax2 ssh" F_ZONE_IFS="wg0 wlan0"; run_check "$(mkwg wg0)"
-expect "shared zone: report only" "+- ssh: SSH" "+README step 4" "--remove-service"
+expect "shared zone: report only" "+- ssh: SSH" "+Step 4 on the 44Net \+ Tailscale GitHub page" "--remove-service"
 # 10c. zone target ACCEPT
 reset_env; good_all; export F_TARGET=ACCEPT; run_check "$(mkwg wg0)"
 expect "zone accepts everything" "+lets EVERYTHING in"
@@ -244,18 +245,52 @@ reset_env; good_all; run_check "$(mkwg wg0)"
 expect "clock synchronized, helper missing is only a NOTE" "+OK       the clock is set from the internet" "+NOTE     cold-boot clock helper" "+0 PROBLEM"
 export F_ACTIVE="$F_ACTIVE asl3-clock-sync systemd-timesyncd"; run_check "$(mkwg wg0)"
 expect "clock helper installed" "+OK       cold-boot clock helper is installed" "-NOTE     cold-boot"
-J="1765364400.111 node sh[812]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1765364410.222 node sh[812]: clock not synchronized yet (still waiting); restarting systemd-timesyncd\n1765364420.333 node sh[812]: clock synchronized: Wed Dec 10 06:33:40 EST 2026\n"
+J="[   20.111000] node sh[812]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n[   30.222000] node sh[812]: clock not synchronized yet (still waiting); restarting systemd-timesyncd\n[   40.333000] node sh[812]: clock synchronized: Wed Dec 10 06:33:40 EST 2026\n"
 export F_JOURNAL="$J"; run_check "$(mkwg wg0)"
 expect "helper record: clock set N seconds after network" "+OK       on this start-up the clock was set 25 seconds after the network came up \(helper asked for the time 2 times\)" "+^    journalctl -b -u asl3-clock-sync --no-pager$" "+0 PROBLEM"
-export F_JOURNAL="1765364420.333 node sh[812]: clock synchronized: Wed Dec 10 06:33:40 EST 2026\n"; run_check "$(mkwg wg0)"
+export F_JOURNAL="[   40.333000] node sh[812]: clock synchronized: Wed Dec 10 06:33:40 EST 2026\n"; run_check "$(mkwg wg0)"
 expect "helper record: already right" "+OK       on this start-up the clock was already right" "+0 PROBLEM"
-export F_JOURNAL="1765364400.111 node sh[812]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n"; run_check "$(mkwg wg0)"
+export F_JOURNAL="[   20.111000] node sh[812]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n"; run_check "$(mkwg wg0)"
 expect "helper record: still waiting is a NOTE" "+NOTE     on this start-up the clock helper is still waiting for the time \(asked 1 time so far\)"
-export F_JOURNAL="1765364400.111 node sh[812]: systemd-timesyncd not in use; nothing to do\n"; run_check "$(mkwg wg0)"
+export F_JOURNAL="[   20.111000] node sh[812]: systemd-timesyncd not in use; nothing to do\n"; run_check "$(mkwg wg0)"
 expect "helper record: nothing to do" "+NOTE     the clock helper had nothing to do"
+# Real case from a node with no clock battery (2026-12-14): the clock jumped about 17 hours, so
+# the dates in the log are useless. Only seconds since start-up count: 26 -> 48 = 22, plus 5.
+export F_JOURNAL="[   10.001000] node systemd[1]: Started asl3-clock-sync.service - Nudge the clock\n[   26.040000] node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n[   48.900000] node sh[696]: clock synchronized: Mon 14 Dec 07:06:50 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "helper record: clock jump of hours does not show as a delay" "+was set 27 seconds after the network came up" "-6[0-9][0-9][0-9][0-9] seconds"
+# Clock was about 40 minutes behind (the node had been off 40 minutes). Clock dates: 10.0 s after start-up
+# the clock said 1000000010, and at 48.9 s it was set to the real time, 2400 s later than it would have been.
+export F_JOURNAL_U="1000000010.001 node systemd[1]: Started asl3-clock-sync.service\n1000000026.040 node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1000002448.900 node sh[696]: clock synchronized: Mon 14 Dec 08:32:36 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "clock was about 40 minutes behind: said once, in plain words" "+NOTE     when the node started, its clock was about 40 minutes behind" "+was set 27 seconds after the network came up" "+0 PROBLEM"
+export F_JOURNAL_U="1000000010.001 node systemd[1]: Started asl3-clock-sync.service\n1000000026.040 node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1000000048.900 node sh[696]: clock synchronized: Mon 14 Dec 08:32:36 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "clock about right at start-up: says it was already right" "-its clock was about" "+its clock was already right" "+was set 27 seconds"
+export F_JOURNAL_U="1000000010.001 node systemd[1]: Started asl3-clock-sync.service\n1000000026.040 node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1000062473.900 node sh[696]: clock synchronized: Mon 14 Dec 08:32:36 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "17 hours behind, shown in hours" "+its clock was about 17 hours 20 minutes 25 seconds behind" "+was set 27 seconds"
+export F_JOURNAL_U="1000000010.001 node systemd[1]: Started asl3-clock-sync.service\n1000000026.040 node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1000093832.900 node sh[696]: clock synchronized: Mon 14 Dec 08:32:36 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "days, hours, minutes and seconds" "+its clock was about 1 day 2 hours 3 minutes 4 seconds behind"
+# Set time over a minute: 26 -> 147 seconds since start-up, plus 5 = 2 minutes 6 seconds.
+export F_JOURNAL_U=""
+export F_JOURNAL="[   10.001000] node systemd[1]: Started asl3-clock-sync.service\n[   26.040000] node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n[  147.900000] node sh[696]: clock synchronized: x\n"; run_check "$(mkwg wg0)"
+expect "set time over a minute is in minutes and seconds" "+was set 2 minutes 6 seconds after the network came up"
+# The two real logs from the car node 684974 (2026-12-14). Clock dates are what the node stamped
+# (wrong until the clock was set); the bracketed numbers are seconds since start-up.
+export F_JOURNAL_U="1797187548.000 node systemd[1]: Started asl3-clock-sync.service - Nudge the clock\n1797187564.000 node sh[695]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1797250010.000 node sh[695]: clock synchronized: Mon 14 Dec 07:06:50 EST 2026\n"
+export F_JOURNAL="[    8.100000] node systemd[1]: Started asl3-clock-sync.service - Nudge the clock\n[   24.200000] node sh[695]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n[   28.300000] node sh[695]: clock synchronized: Mon 14 Dec 07:06:50 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "real case 1: off overnight, clock 17 hours behind" "+its clock was about 17 hours 20 minutes 42 seconds behind" "+was set 9 seconds after the network came up" "-6[0-9][0-9][0-9][0-9] seconds"
+export F_JOURNAL_U="1797252746.000 node systemd[1]: Started asl3-clock-sync.service - Nudge the clock\n1797252761.000 node sh[695]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n1797255156.000 node sh[695]: clock synchronized: Mon 14 Dec 08:32:36 EST 2026\n"
+export F_JOURNAL="[    8.100000] node systemd[1]: Started asl3-clock-sync.service - Nudge the clock\n[   23.200000] node sh[695]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n[   38.300000] node sh[695]: clock synchronized: Mon 14 Dec 08:32:36 EST 2026\n"; run_check "$(mkwg wg0)"
+expect "real case 2: off 40 minutes, clock 40 minutes behind" "+its clock was about 39 minutes 40 seconds behind" "+was set 20 seconds after the network came up"
+# Always say how long the node has been running (the test run fakes 99999 seconds of uptime).
+reset_env; good_all; run_check "$(mkwg wg0)"
+expect "running time is always shown" "+NOTE     this node has been running for 1 day 3 hours 46 minutes 39 seconds \(started [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}\)"
+export CHECK_NODE_UPTIME=1500; run_check "$(mkwg wg0)"; unset CHECK_NODE_UPTIME
+expect "running time in minutes" "+has been running for 25 minutes"
+export F_ACTIVE="$F_ACTIVE asl3-clock-sync systemd-timesyncd" F_JOURNAL_U="" F_JOURNAL="[   10.001000] node systemd[1]: Started x\n[   26.040000] node sh[696]: clock not synchronized yet (network just came up); restarting systemd-timesyncd\n[   48.900000] node sh[696]: clock synchronized: x\n"; run_check "$(mkwg wg0)"
+expect "no way to read the clock dates: no 'behind' line, no wrong claim" "-its clock was" "+was set 27 seconds"
+unset F_JOURNAL_U
 export F_JOURNAL="-- No entries --\n"; run_check "$(mkwg wg0)"
 expect "helper record: none yet" "+NOTE     no record from the clock helper" "-journalctl -b"
-export F_JOURNAL="1765364400.111 node sh[812]: \$(rm -rf /) restarting systemd-timesyncd\n"; run_check "$(mkwg wg0)"
+export F_JOURNAL="[   20.111000] node sh[812]: \$(rm -rf /) restarting systemd-timesyncd\n"; run_check "$(mkwg wg0)"
 expect "odd record text is never run" "-rm -rf /\)$" "+0 PROBLEM"
 unset F_JOURNAL
 export F_SYNC=0 CHECK_NODE_UPTIME=60; run_check "$(mkwg wg0)"
@@ -281,18 +316,18 @@ expect "GitHub not reachable: no notice, still all OK" "-NEWER VERSION" "+0 PROB
 export F_GHCN="$SV" F_GHVER=2.0.0; run_check "$(mkwg wg0)"
 expect "same version on GitHub: no notice" "-NEWER VERSION"
 export F_GHCN=9.9.9; run_check "$(mkwg wg0)"
-expect "newer Check Node on GitHub" "+NEWER VERSION: Check Node 9\.9\.9 is on GitHub \(this one is $SV\)" "+curl -fLO .*/check-node\.sh && sudo bash check-node\.sh" "+see the red NEWER VERSION line at the top" "+0 PROBLEM"
+expect "newer Check Node on GitHub" "+NEWER VERSION: Check Node 9\.9\.9 is on GitHub \(this one is $SV\)" "+curl -fLO https://raw\.githubusercontent\.com/k4jlb/asl3-check-node/main/check-node\.sh && sudo bash check-node\.sh" "+see the red NEWER VERSION line at the top" "+0 PROBLEM"
 head -n 3 <<<"$OUT" | grep -q "NEWER VERSION" && pass "notice is at the top" || fail "notice is at the top"
 export F_GHCN=1.0.0; run_check "$(mkwg wg0)"
 expect "older Check Node on GitHub: no notice" "-NEWER VERSION"
 SD="$T/setupcopy"; mkdir -p "$SD"; printf '#!/usr/bin/env bash\n# x\nSCRIPT_VERSION="1.2.1"   # keep in step\n' >"$SD/setup-44net-tailscale.sh"
 # a node set up by hand (never ran the setup script) with a downloaded copy of it: no notice
 reset_env; good_all; export F_GHCN="$SV" F_GHVER=2.0.0 F_SETUPDIR="$T/none $SD"; run_check "$(mkwg wg0)"
-expect "hand-built node with a downloaded old copy: no setup notice" "-NEWER VERSION" "-setup script" "+0 PROBLEM"
+expect "hand-built node with a downloaded old copy: no setup notice" "-NEWER VERSION" "-setup script" "-To update, cut and paste" "+0 PROBLEM"
 # an older setup really ran here (it left wg0.conf.before-setup): the saved copy tells the version
 WB=$(mkwg wg0); cp "$WB/wg0.conf" "$WB/wg0.conf.before-setup"
 run_check "$WB"
-expect "older setup ran here: notice with its version" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node was set up with 1\.2\.1\)" "+#check-undo-update" "+0 PROBLEM"
+expect "older setup ran here: notice with its version" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node was set up with 1\.2\.1\)" "+https://github\.com/k4jlb/asl3-44net-tailscale#what-is-new-and-how-to-update" "+To update, cut and paste this in terminal" "+^    cd ~ && curl -fLO https://raw\.githubusercontent\.com/k4jlb/asl3-44net-tailscale/main/setup-44net-tailscale\.sh && sha256sum setup-44net-tailscale\.sh && sudo bash setup-44net-tailscale\.sh$" "+0 PROBLEM"
 export F_SETUPDIR="$T/none"; run_check "$WB"
 expect "older setup ran here, no copy: says older version" "+NEWER VERSION: the 44Net \+ Tailscale setup script 2\.0\.0 is on GitHub \(this node was set up with an older version\)"
 WM=$(mkwg wg0); printf '# --- added by setup-44net-tailscale.sh (asl3-44net-tailscale-rules) ---\n' >>"$WM/wg0.conf"; run_check "$WM"
@@ -325,13 +360,13 @@ reset_env; good_all; export F_RULES=0 F_CLOCK=0
 SCRIPT_CMD=$(command -v script); D=$(mkwg wg0); P="$T/ttypath"; mkdir -p "$P"
 for f in "$STUBS"/*; do ln -sf "$f" "$P/"; done
 for n in bash awk grep sed sort tail head tr date basename printf cat; do [[ -e "$P/$n" ]] || ln -s "$(command -v $n)" "$P/$n"; done
-OUT=$(TERM=xterm PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash $SCRIPT" /dev/null 2>&1)
+OUT=$(CHECK_NODE_UPTIME=99999 TERM=xterm PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash $SCRIPT" /dev/null 2>&1)
 expect "terminal: PROBLEM red, FIX line, OK green" "+$(printf '\e')\\[1;31mPROBLEM" "+FIX:" "+$(printf '\e')\\[1;32mOK"
-OUT=$(TERM=xterm NO_COLOR=1 PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash $SCRIPT" /dev/null 2>&1)
+OUT=$(CHECK_NODE_UPTIME=99999 TERM=xterm NO_COLOR=1 PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash $SCRIPT" /dev/null 2>&1)
 expect "NO_COLOR: no colour codes" "-$(printf '\e')\\[" "+PROBLEM"
 run_check "$D"
 expect "piped: no colour codes, FIX still shown" "-$(printf '\e')\\[" "+FIX:"
-OUT=$(TERM=xterm PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash < $SCRIPT" /dev/null 2>&1)
+OUT=$(CHECK_NODE_UPTIME=99999 TERM=xterm PATH="$P" CHECK_NODE_WG_DIR="$D" "$SCRIPT_CMD" -qec "bash < $SCRIPT" /dev/null 2>&1)
 expect "run as curl | sudo bash (script from stdin) works, coloured" "+$(printf '\e')\\[1;31mPROBLEM" "+Summary" "-bash: "
 
 rm -rf "$T"

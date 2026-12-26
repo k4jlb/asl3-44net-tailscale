@@ -14,8 +14,15 @@ sudo bash setup-44net-tailscale.sh --undo
 sudo reboot
 ```
 
+> [!WARNING]
+> **After the reboot, Tailscale may not work while 44Net is on.** Before you reboot, make sure you
+> can reach the node another way (at the node, or over your home network).
+
 It puts back every hand-made tunnel file (for example `wg0.conf`) as it was before the first
-run, removes the boot setting files (`mobile-resilience.conf` and the clock fix
+run. **If you changed the tunnel since then** (new address, keys or server), it does not bring
+the old one back: it only takes the script's own lines out and keeps your present tunnel
+(version 2.3.1 and newer). The routing rules stay active until you reboot, so a Tailscale login
+is not cut while you undo. It also removes the boot setting files (`mobile-resilience.conf` and the clock fix
 `clock-fix.conf`), the web page tunnel helper (`90-asl3-44net-tailscale`) and its routing
 rules, the cold-boot clock helper (`asl3-clock-sync`, its boot file and the extra time
 servers), the IPv6 setting file and the DNS lock. It only removes files and locks the script
@@ -40,6 +47,15 @@ Do only the part for your kind of tunnel, then the part for everyone.
 ### Hand-made tunnel
 
 Put your tunnel's name in place of `wg0` if it is different.
+
+First see if the saved file is still the same tunnel:
+
+```
+sudo grep -E "^(Address|Endpoint)" /etc/wireguard/wg0.conf /etc/wireguard/wg0.conf.before-setup
+```
+
+**The `Address` lines are different?** Then the saved file is an **old tunnel**. Do **not** copy it
+back. Skip the next box, and use the script's own `--undo` above.
 
 ```
 sudo cp -a /etc/wireguard/wg0.conf.before-setup /etc/wireguard/wg0.conf
@@ -113,7 +129,7 @@ Hand-made tunnels only (the web page tunnel's settings are never changed, so the
 nothing to back up). The names below are for `wg0`; another tunnel name works the same way.
 
 - `/etc/wireguard/wg0.conf.before-setup` is written once, on the first run, and never
-  overwritten. This is the one to go back to.
+  overwritten. If you changed your 44Net tunnel after that run, this is still the **old** tunnel.
 - Each run that changes `wg0.conf` also keeps a dated copy, `wg0.conf.bak.DATE-TIME`.
 
 The folder is for root only, so `sudo` is needed even to list it:

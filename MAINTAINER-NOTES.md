@@ -68,7 +68,10 @@ sudo bash tests/test-firewall-44net.sh
 
 ## The optional Check Node script (`check-node.sh`)
 
-Also separate, with its own version (`SCRIPT_VERSION` near its top) and its own fingerprint
+It now lives in its own repository, `k4jlb/asl3-check-node`. The one here is only a **copy** for older
+links: make changes there, then copy `check-node.sh` and `tests/test-check-node.sh` here unchanged.
+
+It is separate, with its own version (`SCRIPT_VERSION` near its top) and its own fingerprint
 line in `docs/MORE-DETAILS.md` (the "Check Node in detail" section). It only looks; it must
 never change anything. When it changes: update its fingerprint there, add a CHANGELOG entry, and run its
 tests on any Linux box (they fake a node; nothing real is touched):

@@ -82,7 +82,8 @@ rm -rf /var/lib/asl3-44net-firewall
 
 # ---------- syntax ----------
 bash -n "$SCRIPT" && pass "bash -n" || fail "bash -n"
-if command -v shellcheck >/dev/null; then shellcheck "$SCRIPT" && pass "shellcheck" || fail "shellcheck"; fi
+if command -v shellcheck >/dev/null; then shellcheck -e SC2337 "$SCRIPT" &&   # SC2337: only matters for output over 4 KB; these lists are short
+  pass "shellcheck" || fail "shellcheck"; fi
 
 # ---------- nftables ----------
 setup_ns
@@ -118,6 +119,17 @@ printf 'y\n' | run --undo >/dev/null
 ip netns exec node iptables -S | grep -q ASL3 && fail "iptables undo left rules" || pass "iptables undo removed chain and jump"
 ip netns exec node iptables -C INPUT -p tcp --dport 9999 -j ACCEPT && pass "iptables: user's rule still there after undo" || fail "user rule lost by undo"
 check_all_open "after iptables undo"
+stop_ns
+
+# ---------- the node's own strict nftables rules: say that they still count ----------
+setup_ns
+ip netns exec node nft add table inet mine
+ip netns exec node nft 'add chain inet mine input { type filter hook input priority 0; policy drop; }'
+before=$(ip netns exec node nft list table inet mine)
+o=$(printf 'y\nn\nn\ny\n' | run)
+grep -q "Your own nftables rules still count" <<<"$o" && grep -q "UDP 4569 on wg0" <<<"$o" && pass "own nftables rules: says they can still block AllStar" || fail "own nftables: $o"
+[[ "$(ip netns exec node nft list table inet mine)" == "$before" ]] && pass "own nftables rules: not changed" || fail "own nftables rules changed"
+printf 'y\n' | run --undo >/dev/null
 stop_ns
 
 # ---------- mismatch and none ----------

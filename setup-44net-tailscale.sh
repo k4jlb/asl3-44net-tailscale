@@ -30,7 +30,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="2.3.0"   # keep in step with the VERSION file
+SCRIPT_VERSION="2.3.1"   # keep in step with the VERSION file
 umask 077   # the tunnel's .conf file and its backups hold the private key
 
 WG_DIR="/etc/wireguard"
@@ -235,6 +235,23 @@ pick_tunnel() {
 
 kind_words() { [[ "$WG_KIND" == "nm" ]] && echo "made by the AllStarLink web page / NetworkManager" || echo "made by hand, wg-quick"; }
 
+# Moved to the web page's tunnel, but the old hand-made one still starts at boot (or the
+# other way round)? Only says so; changes nothing.
+warn_second_tunnel() {
+  local n k u
+  while read -r n k u; do
+    [[ -n "$n" && "$n" != "$WG_IF" ]] || continue
+    starts_at_boot "$n" "$k" "${u:-}" || continue
+    warn "another 44Net tunnel, ${n}, is also set to start at boot. Two tunnels for one node"
+    if [[ "$k" == "nm" ]]; then
+      warn "fight each other. If you do not use ${n}, turn it off on the AllStarLink web page."
+    else
+      warn "fight each other. If you do not use ${n}: sudo systemctl disable wg-quick@${n}"
+    fi
+  done < <(wgquick_tunnels; nm_tunnels)
+  return 0
+}
+
 set_paths() {
   WG_CONF="${WG_DIR}/${WG_IF}.conf"
   ORIG_BACKUP="${WG_CONF}.before-setup"          # first-run copy, never overwritten
@@ -256,8 +273,106 @@ build_hooks() {
     up+="while ip rule del ${sel} priority ${prio} 2>/dev/null; do :; done; ip rule add ${sel} priority ${prio} || true; "
     down+="while ip rule del ${sel} priority ${prio} 2>/dev/null; do :; done; "
   done
+  # The clock rules (5001-5003) are added by the systemd drop-in, but "wg-quick down"
+  # by hand does not run it. Left behind, they make the next "wg-quick up" put its own
+  # rules at 4999 and 5000, ahead of our 5000, and Tailscale goes into the tunnel.
+  for entry in "${CLOCK_RULES[@]}"; do
+    prio="${entry%%|*}"; sel="${entry#*|}"
+    down+="while ip rule del ${sel} priority ${prio} 2>/dev/null; do :; done; "
+  done
   POSTUP_CMDS="${up%; }"
   PREDOWN_CMDS="${down%; }"
+}
+
+# awk code that takes this script's lines out of a tunnel's .conf (setup puts fresh
+# ones in after that; --undo leaves them out).
+# shellcheck disable=SC2016  # awk code, not shell
+AWK_OURS='
+  # Rule commands from earlier runs or hand edits are taken out, wherever they
+  # are. Only those commands: anything else on the same line (an iptables
+  # command, say) is kept. A line left with nothing on it is dropped.
+  function ours(seg) {
+    return seg ~ /ip rule/ && seg ~ /(100\.64\.0\.0\/10 lookup 52|0x80000\/0xff0000 lookup main|dport (123|53) lookup main)/
+  }
+  function clean_hook(line,   val, n, i, segs, out, seg) {
+    val = line; sub(/^[^=]*=/, "", val)
+    gsub(/;[ \t]*do[ \t]*:[ \t]*;[ \t]*done/, " @@DODONE@@", val)   # keep "while ...; do :; done" together
+    n = split(val, segs, ";")
+    out = ""
+    for (i = 1; i <= n; i++) {
+      seg = segs[i]
+      if (ours(seg)) continue
+      gsub(/^[ \t]+|[ \t]+$/, "", seg)
+      if (seg == "") continue
+      out = out (out == "" ? "" : "; ") seg
+    }
+    gsub(/ @@DODONE@@/, "; do :; done", out)
+    return out
+  }
+  index($0, rmark) { next }
+  /^[ \t]*(PreUp|PostUp|PreDown|PostDown)[ \t]*=/ && ours($0) {
+    rest = clean_hook($0)
+    if (rest == "") next
+    key = $0; sub(/[ \t]*=.*/, "", key); sub(/^[ \t]+/, "", key)
+    print key " = " rest
+    next
+  }
+'
+# The tunnel's .conf as it would be without this script: its rules and notes out, a
+# DNS line it had turned off back on. Everything else stays exactly as it is now.
+strip_ours() {
+  awk -v rmark="$RULES_MARK" -v nmark="$NOTE_MARK" "$AWK_OURS"'
+    index($0, "# " nmark " turned off (DNS") == 1 { sub(/^[^)]*\): /, ""); print; next }
+    index($0, "# " nmark " Endpoint was:") == 1 { next }
+    { print }
+  ' "$1"
+}
+endpoint_of() { grep -E '^[[:space:]]*Endpoint[[:space:]]*=' "$1" | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*#.*$//; s/[[:space:]]+$//' || true; }
+# Is the tunnel in $1 (now) still the one in $2 (saved before the first run), apart
+# from what this script changed? If not sure, the answer is no.
+same_tunnel() {
+  local now old
+  cmp -s <(strip_ours "$1" | grep -vE '^[[:space:]]*Endpoint[[:space:]]*=') \
+         <(strip_ours "$2" | grep -vE '^[[:space:]]*Endpoint[[:space:]]*=') || return 1
+  now=$(endpoint_of "$1"); old=$(endpoint_of "$2")
+  [[ "$now" == "$old" ]] && return 0
+  # This script swaps a server name for its IP: still the same if the name gives that IP.
+  grep -qxF "# ${NOTE_MARK} Endpoint was: ${old}" "$1" || return 1
+  [[ "${now##*:}" == "${old##*:}" ]] || return 1
+  grep -qxF "${now%:*}" <<<"$(getent ahostsv4 "${old%:*}" 2>/dev/null | awk '{print $1}')"
+}
+
+# Put a hand-made tunnel's .conf back. The copy from before the first run is used only
+# if the tunnel is still the same one. If you changed it since (new key, address or
+# server), only this script's own lines are taken out of the file as it is now.
+undo_conf() {   # $1 the .conf, $2 the copy from before the first run
+  local c="$1" b="$2" bak
+  if [[ ! -f "$c" ]]; then
+    say "  ${c} is not there any more; left that way (old copy: ${b})"; return 0
+  fi
+  if same_tunnel "$c" "$b"; then
+    cp -a "$b" "$c"; ok "restored ${c} from ${b}"; return 0
+  fi
+  TMPDIR_SETUP=$(mktemp -d "${WG_DIR}/.setup.XXXXXX")
+  trap 'rm -rf "${TMPDIR_SETUP:-}"' EXIT
+  local new
+  new="${TMPDIR_SETUP}/$(basename "$c")"
+  strip_ours "$c" > "$new"
+  if cmp -s "$new" "$c"; then
+    ok "${c}: nothing of this script in it; left as it is"
+  elif [[ "$(grep -c 'PrivateKey' "$new" || true)" != "$(grep -c 'PrivateKey' "$c" || true)" ]] || ! wg-quick strip "$new" >/dev/null 2>&1; then
+    warn "${c} could not be cleaned safely; left as it is. Its rules do no harm."
+  else
+    bak="${c}.bak.$(date +%Y%m%d-%H%M%S)"
+    cp -a "$c" "$bak"; chmod 600 "$new"; mv -f "$new" "$c"
+    ok "took this script's lines out of ${c} (backup: ${bak})"
+    note "this tunnel was changed after the first setup, so your address, keys and server stay as they are NOW."
+    note "The older file was not put back. It is still in ${b}"
+    if ! cmp -s <(strip_ours "$b") "$b"; then
+      note "Tailscale rules you had put in by hand before the first setup are only in that older file."
+    fi
+  fi
+  rm -rf "$TMPDIR_SETUP"
 }
 
 # ------------------------------------------------------------------------------
@@ -522,7 +637,7 @@ EOF
 # ------------------------------------------------------------------------------
 do_check() {
   set +e   # read-only: keep going past any failed test
-  local ip hs now age entry sel prio line reg http_reg cur_zone fw open_list extra
+  local ip hs now age entry sel prio line reg http_reg cur_zone fw open_list extra iax
   if ! pick_tunnel; then
     say "=== 1. 44Net tunnel ==="
     bad "$PICK_ERR"
@@ -531,6 +646,7 @@ do_check() {
   else
     set_paths
     say "=== 1. 44Net tunnel (${WG_IF}, $(kind_words)) ==="
+    warn_second_tunnel
   fi
   if [[ "$WG_IF" == "(unknown)" ]]; then
     :
@@ -567,12 +683,14 @@ do_check() {
   fi
 
   say "=== 2. Routing rules ==="
+  local missing=0
   for entry in "${RULES[@]}" "${CLOCK_RULES[@]}"; do
     prio="${entry%%|*}"; sel="${entry#*|}"
     # Match the priority too: Tailscale's own 5210 rule looks the same as 4900.
     line=$(ip rule show | grep "^${prio}:" | grep -F "$sel" | head -1)
-    if [[ -n "$line" ]]; then ok "$line"; else bad "missing rule ${prio}: ${sel}"; fi
+    if [[ -n "$line" ]]; then ok "$line"; else bad "missing rule ${prio}: ${sel}"; missing=1; fi
   done
+  if (( missing )); then say "        A reboot puts missing rules back (if not, run the setup again)."; fi
 
   say "=== 3. Tailscale ==="
   if have tailscale && tailscale status >/dev/null 2>&1; then
@@ -592,8 +710,10 @@ do_check() {
         cur_zone=${cur_zone:-$(firewall-cmd --get-default-zone 2>/dev/null)}
         open_list="$(firewall-cmd --zone="$cur_zone" --list-services 2>/dev/null) $(firewall-cmd --zone="$cur_zone" --list-ports 2>/dev/null)"
         open_list="${open_list% }"
+        # AllStar's own port, if this node does not use the normal 4569.
+        iax=$(grep -hiE '^[[:space:]]*bindport[[:space:]]*=' /etc/asterisk/iax.conf 2>/dev/null | head -1 | sed -E 's/[^=]*=[[:space:]]*([0-9]*).*/\1/')
         # shellcheck disable=SC2086  # one service or port per line
-        extra=$(printf '%s\n' $open_list | grep -vxE 'iax2|echolink|rtcm|4569/udp|5198-5199/udp|5198/udp|5199/udp' | tr '\n' ' ')
+        extra=$(printf '%s\n' $open_list | grep -vxE "iax2|echolink|rtcm|4569/udp|${iax:-4569}/udp|5198-5199/udp|5198/udp|5199/udp" | tr '\n' ' ')
         if [[ -z "${extra// /}" ]]; then
           ok "${WG_IF} (public 44Net address) is in zone ${cur_zone}: only AllStar/EchoLink/VOTER open (${open_list# })"
         else
@@ -679,16 +799,29 @@ do_check() {
 # ------------------------------------------------------------------------------
 do_undo() {
   say "=== Undo ==="
-  local f b d entry n found=0
+  local f b d entry n found=0 tun_up=0
+  # While the 44Net tunnel is up, its live routing rules are left alone until the reboot:
+  # taking them out now could cut the Tailscale login you are typing this in.
+  for b in "$WG_DIR"/*.conf.before-setup; do
+    [[ -f "$b" ]] || continue
+    n=$(basename "$b" .conf.before-setup); if if_up "$n"; then tun_up=1; fi
+  done
+  for d in /etc/systemd/system/wg-quick@*.service.d; do
+    [[ -d "$d" ]] || continue
+    n=${d##*/wg-quick@}; n=${n%.service.d}; if if_up "$n"; then tun_up=1; fi
+  done
+  if [[ -f "$NM_DISPATCH" ]]; then
+    n=$(sed -n 's/^IFACE="\(.*\)"$/\1/p' "$NM_DISPATCH" | head -1)
+    if [[ -n "$n" ]] && if_up "$n"; then tun_up=1; fi
+  fi
   # Hand-made (wg-quick) tunnels: every one this script set up, whatever its name.
   for b in "$WG_DIR"/*.conf.before-setup; do
     [[ -f "$b" ]] || continue
     found=1
-    cp -a "$b" "${b%.before-setup}"
-    ok "restored ${b%.before-setup} from ${b}"
+    undo_conf "${b%.before-setup}" "$b"
     # The restored file has no Tailscale rules of its own: take this script's
     # rules out now too (a hand-made file that has them keeps them running).
-    if ! grep -qE '100\.64\.0\.0/10|0x80000' "${b%.before-setup}"; then
+    if (( ! tun_up )) && ! grep -qsE '100\.64\.0\.0/10|0x80000' "${b%.before-setup}"; then
       for entry in "${RULES[@]}"; do
         # shellcheck disable=SC2086  # selector words must split
         while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
@@ -705,7 +838,7 @@ do_undo() {
       if grep -q 'setup-44net-tailscale' "$f"; then
         rm -f "$f"; ok "removed ${f}"
         # Your own clock fix comes back below: keep its rules running.
-        if [[ "$f" == */clock-fix.conf ]] && ! has_own "$f"; then
+        if (( ! tun_up )) && [[ "$f" == */clock-fix.conf ]] && ! has_own "$f"; then
           for entry in "${CLOCK_RULES[@]}"; do
             # shellcheck disable=SC2086  # selector words must split
             while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
@@ -722,11 +855,13 @@ do_undo() {
     found=1
     if grep -q 'setup-44net-tailscale' "$NM_DISPATCH"; then
       rm -f "$NM_DISPATCH"; ok "removed ${NM_DISPATCH}"
-      for entry in "${RULES[@]}" "${CLOCK_RULES[@]}"; do
-        # shellcheck disable=SC2086  # selector words must split
-        while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
-      done
-      ok "removed this script's routing rules (4900, 5000, 5001-5003)"
+      if (( ! tun_up )); then
+        for entry in "${RULES[@]}" "${CLOCK_RULES[@]}"; do
+          # shellcheck disable=SC2086  # selector words must split
+          while ip rule del ${entry#*|} priority "${entry%%|*}" 2>/dev/null; do :; done
+        done
+        ok "removed this script's routing rules (4900, 5000, 5001-5003)"
+      fi
     else
       say "  ${NM_DISPATCH} was not written by this script; left in place"
     fi
@@ -791,6 +926,13 @@ do_undo() {
   say "  - your firewall, whatever it is (this script does not change it)"
   say "  - IPv6 stays off on your saved Wi-Fi/Ethernet connections (see README to turn back on)"
   say "  - Tailscale keeps --accept-dns=false"
+  if (( tun_up )); then
+    say ""
+    note "the routing rules stay active until you reboot, so a Tailscale login is not cut now."
+    warn "after the reboot nothing keeps 44Net and Tailscale apart any more: Tailscale may not"
+    warn "work while 44Net is on. Before you reboot, make sure you can reach this node another"
+    warn "way (at the node, or over your home network)."
+  fi
   say "Nothing was restarted. Reboot to finish: sudo reboot"
 }
 
@@ -809,6 +951,7 @@ do_setup() {
        Nothing changed."
   set_paths
   say "44Net tunnel: ${WG_IF} ($(kind_words))"
+  warn_second_tunnel
 
   if [[ "$WG_KIND" == "wgquick" ]]; then
     have wg-quick || die "WireGuard tools are not installed (sudo apt install -y wireguard-tools)"
@@ -861,6 +1004,12 @@ EOF
 
   local ep_host="" ep_port="" ep_ip=""
   if [[ "$WG_KIND" == "wgquick" ]]; then
+    # Saved on Windows? The hidden line endings would make the checks below fail.
+    if grep -qE $'^[[:space:]]*\\[Interface\\][[:space:]]*\r$' "$WG_CONF"; then
+      die "${WG_CONF} was saved with Windows line endings. Fix the file with this, then run the script again:
+       sudo sed -i 's/\\r\$//' ${WG_CONF}
+       Nothing changed."
+    fi
     local n_iface
     n_iface=$(grep -cE '^[[:space:]]*\[Interface\][[:space:]]*$' "$WG_CONF" || true)
     [[ "$n_iface" == "1" ]] || die "${WG_CONF} must have exactly one [Interface] section (found ${n_iface}). Nothing changed."
@@ -945,36 +1094,7 @@ EOF
 
     awk -v postup="PostUp = ${POSTUP_CMDS}" -v predown="PreDown = ${PREDOWN_CMDS}" \
         -v rmark="$RULES_MARK" -v nmark="$NOTE_MARK" \
-        -v ephost="$ep_host" -v epip="$ep_ip" -v epport="$ep_port" -v lockdns="$lock_dns" '
-      # Rule commands from earlier runs or hand edits are taken out, wherever they
-      # are. Only those commands: anything else on the same line (an iptables
-      # command, say) is kept. A line left with nothing on it is dropped.
-      function ours(seg) {
-        return seg ~ /ip rule/ && seg ~ /(100\.64\.0\.0\/10 lookup 52|0x80000\/0xff0000 lookup main|dport (123|53) lookup main)/
-      }
-      function clean_hook(line,   val, n, i, segs, out, seg) {
-        val = line; sub(/^[^=]*=/, "", val)
-        gsub(/;[ \t]*do[ \t]*:[ \t]*;[ \t]*done/, " @@DODONE@@", val)   # keep "while ...; do :; done" together
-        n = split(val, segs, ";")
-        out = ""
-        for (i = 1; i <= n; i++) {
-          seg = segs[i]
-          if (ours(seg)) continue
-          gsub(/^[ \t]+|[ \t]+$/, "", seg)
-          if (seg == "") continue
-          out = out (out == "" ? "" : "; ") seg
-        }
-        gsub(/ @@DODONE@@/, "; do :; done", out)
-        return out
-      }
-      index($0, rmark) { next }
-      /^[ \t]*(PreUp|PostUp|PreDown|PostDown)[ \t]*=/ && ours($0) {
-        rest = clean_hook($0)
-        if (rest == "") next
-        key = $0; sub(/[ \t]*=.*/, "", key); sub(/^[ \t]+/, "", key)
-        print key " = " rest
-        next
-      }
+        -v ephost="$ep_host" -v epip="$ep_ip" -v epport="$ep_port" -v lockdns="$lock_dns" "$AWK_OURS"'
       /^[ \t]*\[Interface\][ \t]*$/ && !done {
         print
         print "# --- added by setup-44net-tailscale.sh (" rmark "): re-run the script instead of editing ---"

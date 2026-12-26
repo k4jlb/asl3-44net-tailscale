@@ -122,8 +122,9 @@ this page that fixes them (Step 3 or Step 4).
 The NEWER VERSION line reads two small version numbers from GitHub, sends nothing about your
 node, and says nothing if GitHub cannot be reached.
 
-To check the download was not damaged, this should print exactly
-`cf9570bda0fd8c712ea89bdb8095d8ad69b33b9d890a747dd4c99ed7cb85a47e`:
+The copy of Check Node 1.7.0 on this page should print exactly the line below (a newer one from
+[its own page](https://github.com/k4jlb/asl3-check-node) has its own fingerprint there):
+`186e0431fe251fbc8f9e9a1abda936fe17d04ef23842982a680cf5732e1fb0d8`:
 
 ```
 sha256sum check-node.sh
@@ -145,9 +146,12 @@ The check changes nothing, so there is nothing to undo.
   the web page if you use the web page's 44Net Connect.
 - **Older hand-made fix:** if you earlier made `/usr/local/sbin/ts-route-fix.sh` by hand, it is
   no longer needed. Leaving it is harmless.
-- **Your own lines in a hand-made tunnel's file (`wg0.conf`):** the script replaces any
-  `PostUp`/`PreDown` line that has its routing rules in it. If you added your own commands to
-  that same line, put them on a separate `PostUp =` line instead, or they will be removed.
+- **Your own lines in a hand-made tunnel's file (`wg0.conf`):** the script takes only
+  its own routing rule commands out of a `PostUp`/`PreDown` line and puts fresh ones in. Your
+  own commands on that same line are kept.
+- **Restarting a hand-made tunnel:** `sudo systemctl restart wg-quick@wg0` is the best way. With
+  `wg-quick down` and `wg-quick up` by hand, the power-cut clock fix is off until the next
+  reboot (the check shows rules 5001-5003 missing); Tailscale keeps working.
 - **Ran an older version (before 2.0.0)?** Those could move `tailscale0` into a firewall zone
   called `tailnet`. Version 2.0.0 and newer leave your firewall alone; `--undo` still puts
   `tailscale0` back where it was.

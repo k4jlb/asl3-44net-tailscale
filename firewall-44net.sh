@@ -32,7 +32,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="1.2.0"
+SCRIPT_VERSION="1.2.1"
 umask 077
 
 STATE_DIR="/var/lib/asl3-44net-firewall"
@@ -230,7 +230,9 @@ open_now() {   # $1 firewalld service name, $2 port (e.g. 5198-5199/udp)
   z=$(firewall-cmd --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
   [[ -z "$z" || "$z" == "no zone" ]] && z=$(firewall-cmd --permanent --get-zone-of-interface="$WG_IF" 2>/dev/null || true)
   [[ -z "$z" || "$z" == "no zone" ]] && z=$(firewall-cmd --get-default-zone 2>/dev/null)
-  if [[ " $(firewall-cmd --permanent --zone="$z" --list-services 2>/dev/null) " == *" $1 "* ]] ||
+  local svc="$1"
+  [[ "$1" == rtcm && "$2" != 1667/udp ]] && svc="-"    # the rtcm service is port 1667 only
+  if [[ " $(firewall-cmd --permanent --zone="$z" --list-services 2>/dev/null) " == *" $svc "* ]] ||
      [[ " $(firewall-cmd --permanent --zone="$z" --list-ports 2>/dev/null) " == *" $2 "* ]]; then
     echo open
   else
@@ -382,6 +384,11 @@ fwd_open_one() {  # $1 zone, $2 service name or "", $3 port
   local svcs ports
   svcs=" $(fwd --permanent --zone="$z" --list-services) "
   ports=" $(fwd --permanent --zone="$z" --list-ports) "
+  # The named services only cover the normal ports. On another port, open that port itself.
+  case "$svc:$port" in
+    iax2:4569/udp|rtcm:1667/udp|echolink:*) ;;
+    *) svc="" ;;
+  esac
   if [[ -n "$svc" && "$svcs" == *" $svc "* ]] || [[ "$ports" == *" $port "* ]]; then
     ok "${what} is already let in on zone ${z}"; return 0
   fi
@@ -453,9 +460,9 @@ setup_firewalld() {
       if (( USE_VOTER )); then echo "Let VOTER in on the 44Net address (zone ${z})" >>"$PLAN_FILE"; fi
     fi
     say ""; say "--- (dry run) the new zone would then get:"
-    say "    firewall-cmd --permanent --zone=${z} --add-service=iax2   (or --add-port=${IAX_PORT}/udp)"
+    say "    firewall-cmd --permanent --zone=${z} --$( [[ $IAX_PORT == 4569 ]] && echo "add-service=iax2   (or --add-port=4569/udp)" || echo "add-port=${IAX_PORT}/udp")"
     if (( USE_ECHOLINK )); then say "    firewall-cmd --permanent --zone=${z} --add-service=echolink   (or --add-port=5198-5199/udp)"; fi
-    if (( USE_VOTER )); then say "    firewall-cmd --permanent --zone=${z} --add-service=rtcm   (or --add-port=${VOTER_PORT}/udp)"; fi
+    if (( USE_VOTER )); then say "    firewall-cmd --permanent --zone=${z} --$( [[ $VOTER_PORT == 1667 ]] && echo "add-service=rtcm   (or --add-port=1667/udp)" || echo "add-port=${VOTER_PORT}/udp")"; fi
   else
     fwd_open_one "$z" iax2 "${IAX_PORT}/udp" "AllStar (IAX2, UDP ${IAX_PORT})"
     if (( USE_ECHOLINK )); then fwd_open_one "$z" echolink "5198-5199/udp" "EchoLink (UDP 5198-5199)"; fi
@@ -690,6 +697,12 @@ setup_table() {   # $1 nftables|iptables
   say "loaded at every boot by a small service (${UNIT_NAME}). Your own rules and files are"
   say "not changed. What it lets in over ${WG_IF}: replies to the node's own traffic, ping,"
   say "AllStar UDP ${IAX_PORT}$( (( USE_ECHOLINK )) && echo ", EchoLink UDP 5198-5199")$( (( USE_VOTER )) && echo ", VOTER UDP ${VOTER_PORT}"). Everything else over ${WG_IF} is dropped."
+  if [[ "$kind" == "nftables" && "$DETECTED" == "nftables" ]]; then
+    say ""
+    warn "Your own nftables rules still count after this. If they block AllStar, it stays"
+    say "        blocked: this script does not open it there. Make sure your own rules let in"
+    say "        UDP ${IAX_PORT}$( (( USE_ECHOLINK )) && echo ", 5198-5199")$( (( USE_VOTER )) && echo ", ${VOTER_PORT}") on ${WG_IF}."
+  fi
   if (( DRY )); then
     say ""; say "--- (dry run) the helper it would write to ${HELPER}:"
     write_helper "$kind" | sed 's/^/    /'
