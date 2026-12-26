@@ -3,6 +3,10 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-25 (check-node.sh copy updated to 1.8.0)
+- `check-node.sh` here is now a copy of 1.8.0 from its own page, k4jlb/asl3-check-node (fixes from
+  a code review; still looks only). The setup and firewall scripts are unchanged.
+
 ## 2026-12-25 (2.3.1: safer undo and restarts; firewall-44net.sh 1.2.1)
 Found in a code review. Everyday running and rebooting were not affected.
 - **setup-44net-tailscale.sh 2.3.1:**
