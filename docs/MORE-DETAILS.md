@@ -122,9 +122,9 @@ this page that fixes them (Step 3 or Step 4).
 The NEWER VERSION line reads two small version numbers from GitHub, sends nothing about your
 node, and says nothing if GitHub cannot be reached.
 
-The copy of Check Node 1.7.0 on this page should print exactly the line below (a newer one from
+The copy of Check Node 1.8.0 on this page should print exactly the line below (a newer one from
 [its own page](https://github.com/k4jlb/asl3-check-node) has its own fingerprint there):
-`186e0431fe251fbc8f9e9a1abda936fe17d04ef23842982a680cf5732e1fb0d8`:
+`fed0adba5d8605b409afb9996e126bec411ae718519a866ff24790bbb301ef94`:
 
 ```
 sha256sum check-node.sh

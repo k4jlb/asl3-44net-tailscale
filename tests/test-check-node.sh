@@ -27,6 +27,7 @@ case "$args" in
   "rule show")
     echo "0:	from all lookup local"
     [[ "${F_RULES:-0}" == 1 ]] && printf '4900:\tfrom all fwmark 0x80000/0xff0000 lookup main\n5000:\tfrom all to 100.64.0.0/10 lookup 52\n'
+    [[ -n "${F_AHEAD:-}" ]] && printf '%s:\tnot from all fwmark 0xca6c lookup 51820\n' "$F_AHEAD"
     [[ "${F_CLOCK:-0}" == 1 ]] && printf '5001:\tfrom all ipproto udp dport 123 lookup main\n5002:\tfrom all ipproto udp dport 53 lookup main\n5003:\tfrom all ipproto tcp dport 53 lookup main\n'
     echo "5210:	from all fwmark 0x80000/0xff0000 lookup main"
     echo "32766:	from all lookup main" ;;
@@ -45,20 +46,23 @@ u="${!#}"; for a in ${F_ACTIVE:-}; do [[ "$a" == "$u" ]] && exit 0; done; exit 3
 S
 cat >"$STUBS/tailscale" <<'S'
 #!/bin/bash
+[[ "${F_TSOFF:-0}" == 1 && "$1" == status ]] && { echo "Tailscale is stopped."; exit 1; }
+[[ "${F_TSHANG:-0}" == 1 ]] && exit 124
 [[ "${F_TSLOGIN:-0}" == 1 ]] || exit 1
 [[ "$1" == ip ]] && echo 100.64.0.9; exit 0
 S
 cat >"$STUBS/asterisk" <<'S'
 #!/bin/bash
 case "$*" in
-  *"iax2 show registry"*) echo "Host  dnsmgr Username  Perceived  Refresh  State"
+  *"iax2 show registry"*) [[ -n "${F_REGLINES:-}" ]] && { printf '%b' "$F_REGLINES"; exit 0; }; echo "Host  dnsmgr Username  Perceived  Refresh  State"
      [[ "${F_REG:-0}" == 1 ]] && echo "1.2.3.4:443 Y 99999 5.6.7.8:4569 60 Registered" || echo "1.2.3.4:443 Y 99999 <Unregistered> 60 Request Sent" ;;
   *"rpt show registrations"*) echo "No such command 'rpt show registrations'" ;;
-  *"rpt localnodes"*) printf '\nNode\n----\n99999\n' ;;
+  *"rpt localnodes"*) printf '\nNode\n----\n'; printf '%s\n' ${F_NODES:-99999} ;;
 esac
 S
 cat >"$STUBS/firewall-cmd" <<'S'
 #!/bin/bash
+[[ "${F_FWFAIL:-0}" == 1 ]] && { echo "ERROR: DBUS" >&2; exit 1; }
 case "$*" in
   --get-zone-of-interface=tailscale0) echo "no zone"; exit 2 ;;
   --get-zone-of-interface=*) echo 44NetConnect ;;
@@ -67,7 +71,8 @@ case "$*" in
   *--list-interfaces) echo "${F_ZONE_IFS:-wg0}" ;;
   *--list-sources) echo "" ;;
   *--list-services) echo "${F_ZONE_SVC:-}" ;;
-  *--list-ports) echo "" ;;
+  *--list-ports) echo "${F_ZONE_PORTS:-}" ;;
+  *--list-rich-rules) echo "${F_RICH:-}" ;;
 esac
 S
 cat >"$STUBS/nmcli" <<'S'
@@ -101,7 +106,13 @@ cat >"$STUBS/getent" <<'S'
 [[ "${F_DNS:-1}" == 1 ]] && echo "1.2.3.4 STREAM register.allstarlink.org"
 [[ "${F_DNS:-1}" == 1 ]]
 S
-printf '#!/bin/bash\nexit 1\n' >"$STUBS/nft"; cp "$STUBS/nft" "$STUBS/iptables"
+printf '#!/bin/bash\nexit 1\n' >"$STUBS/iptables"
+# F_NFT: what "nft list ruleset" prints
+cat >"$STUBS/nft" <<'S'
+#!/bin/bash
+[[ "$*" == "list ruleset" ]] || exit 1
+printf '%b' "${F_NFT:-}"
+S
 cat >"$STUBS/ufw" <<'S'
 #!/bin/bash
 [[ -n "${F_UFW:-}" ]] || exit 1
@@ -132,7 +143,7 @@ run_check() {   # $1 test dir with etc/wireguard; rest: extra args
   for n in bash awk grep sed sort tail head tr date basename printf cat; do
     [[ -e "$p/$n" ]] || ln -s "$(command -v $n)" "$p/$n"
   done
-  OUT=$(CHECK_NODE_UPTIME="${CHECK_NODE_UPTIME:-99999}" PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" CHECK_NODE_STATE_DIR="${F_STATE:-$T/nostate}" bash "$SCRIPT" "$@" 2>&1); RC=$?
+  OUT=$(CHECK_NODE_UPTIME="${CHECK_NODE_UPTIME:-99999}" PATH="$p" CHECK_NODE_WG_DIR="$wgdir" CHECK_NODE_AST_DIR="${F_AST:-$T/noast}" CHECK_NODE_SETUP_DIRS="${F_SETUPDIR:-$T/nosetup}" CHECK_NODE_NM_DISPATCH="${F_DISPATCH:-$T/nodispatch}" CHECK_NODE_STATE_DIR="${F_STATE:-$T/nostate}" bash "$SCRIPT" "$@" 2>&1); RC=$?
 }
 expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   local name="$1"; shift; local ok=1 pat
@@ -145,7 +156,7 @@ expect() {  # name, then grep patterns: +pattern must appear, -pattern must not
   if (( ok )); then pass "$name"; else fail "$name"; echo "$OUT" | sed 's/^/      | /'; fi
 }
 mkwg() { local d="$T/wg.$RANDOM"; mkdir -p "$d"; for n in "$@"; do printf '[Interface]\nAddress = 44.1.2.3/32\nPrivateKey = x\n' >"$d/$n.conf"; done; echo "$d"; }
-reset_env() { unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH F_STATE; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC F_JOURNAL F_JOURNAL_U CHECK_NODE_UPTIME; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
+reset_env() { unset F_AHEAD F_TSOFF F_TSHANG F_FWFAIL F_ZONE_PORTS F_RICH F_NFT F_REGLINES F_NODES F_AST; unset F_GHVER F_GHCN F_SETUPDIR F_DISPATCH F_STATE; unset F_UFW F_UFW_DEFAULT F_SS F_TARGET F_ZONE_IFS; unset F_SYNC F_JOURNAL F_JOURNAL_U CHECK_NODE_UPTIME; unset F_UP F_ADDR44 F_RULES F_CLOCK F_V6 F_HS F_ACTIVE F_REG F_TSLOGIN F_PUBIP F_DNS F_ZONE_SVC F_NM F_NOCMD; }
 good_all() {
   export F_UP="wg0 tailscale0" F_ADDR44="wg0 44.1.2.3/32" F_RULES=1 F_CLOCK=1 F_HS=30 \
     F_ACTIVE="asterisk tailscaled firewalld" F_REG=1 F_TSLOGIN=1 F_PUBIP=44.1.2.3 F_ZONE_SVC="iax2 echolink rtcm"
@@ -185,9 +196,9 @@ expect "problems found and explained (report only, no setup/firewall commands)" 
 # 7. Tunnel down, old handshake, not registered, Tailscale logged out, DNS broken
 reset_env; good_all; export F_UP="tailscale0" F_REG=0 F_TSLOGIN=0 F_DNS=0
 run_check "$(mkwg wg0)"
-expect "tunnel down etc." "+PROBLEM  wg0 is not running" "+wg-quick@wg0" "+not registered" "+not logged in" "+^    sudo tailscale up --accept-dns=false$" "+^    sudo systemctl start wg-quick@wg0$" "+Cut and paste this to see more" "+name lookups do not work"
+expect "tunnel down etc." "+PROBLEM  wg0 is not running" "+wg-quick@wg0" "+not registered" "+not logged in" "+^    sudo tailscale up --accept-dns=false$" "+^    sudo systemctl restart wg-quick@wg0$" "+Cut and paste this to see more" "+name lookups do not work"
 reset_env; good_all; export F_HS=900; run_check "$(mkwg wg0)"
-expect "stale handshake" "+no recent contact.*900 seconds"
+expect "stale handshake" "+no recent contact.*last handshake 15 minutes ago"
 reset_env; good_all; export F_HS=0; run_check "$(mkwg wg0)"
 expect "no handshake" "+has not answered yet"
 
@@ -347,6 +358,66 @@ export F_GHVER='<html>9.9' F_GHCN='9.9.9; rm -rf /'; run_check "$(mkwg wg0)"
 expect "odd answer from GitHub is ignored" "-NEWER VERSION" "-rm -rf"
 reset_env; good_all; export F_GHCN=9.9.9 NO_UPDATE_CHECK=1; run_check "$(mkwg wg0)"; unset NO_UPDATE_CHECK
 expect "NO_UPDATE_CHECK=1 skips it" "-NEWER VERSION"
+
+# 12b. Fixes from the 2026-12-25 code review (1.8.0)
+reset_env; good_all; export F_ACTIVE="asterisk tailscaled"
+OWN_BY_TOOLS='table ip wg-quick-wg0 {\n\tchain preraw {\n\t\ttype filter hook prerouting priority raw; policy accept;\n\t\tiifname != "wg0" ip daddr 44.1.2.3 fib saddr type != local drop\n\t}\n}\ntable ip filter {\n\tchain ts-input {\n\t\tip saddr 100.64.0.0/10 counter packets 0 bytes 0 drop\n\t}\n\tchain FORWARD {\n\t\ttype filter hook forward priority filter; policy drop;\n\t}\n}\n'
+export F_NFT="$OWN_BY_TOOLS"; run_check "$(mkwg wg0)"
+expect "nftables entries of the tunnel and Tailscale are not a firewall" "+PROBLEM  NO FIREWALL found" "-nftables rules found"
+export F_NFT="$OWN_BY_TOOLS"'table inet filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n\t}\n}\n'; run_check "$(mkwg wg0)"
+expect "a real nftables firewall is a NOTE" "+NOTE     nftables rules found" "-NO FIREWALL" "+0 PROBLEM"
+reset_env; good_all; export F_AHEAD=4999; run_check "$(mkwg wg0)"
+expect "tunnel rule ahead of 5000 is a PROBLEM" "+PROBLEM  the 44Net tunnel's own rule \(4999\) is ahead" "+^    sudo reboot$" "+1 PROBLEM"
+export F_AHEAD=5209; run_check "$(mkwg wg0)"
+expect "tunnel rule after 5000 is fine" "+rules 4900 and 5000" "+0 PROBLEM"
+reset_env; good_all; export F_FWFAIL=1; run_check "$(mkwg wg0)"
+expect "firewalld does not answer: says not checked" "+NOTE     the firewall did not answer.*NOT checked" "-only lets in AllStar" "-zone  "
+reset_env; good_all; export F_NOCMD=ss; run_check "$(mkwg wg0)"
+expect "ss missing: says not checked" "+NOTE     the 'ss' command is missing" "-no other programs are listening"
+reset_env; good_all; export F_RICH='rule family="ipv4" port port="22" protocol="tcp" accept'; run_check "$(mkwg wg0)"
+expect "rich rule that lets something in is shown" "+special firewall rules" '+- rule family="ipv4" port port="22"' "-only lets in AllStar" "+0 PROBLEM"
+export F_RICH='rule family="ipv4" source address="1.2.3.4" reject'; run_check "$(mkwg wg0)"
+expect "rich rule that only blocks is fine" "+only lets in AllStar" "-special firewall rules"
+reset_env; good_all; export F_UP="tailscale0" F_RULES=0 F_CLOCK=0; run_check "$(mkwg wg0)"
+expect "tunnel down: one PROBLEM, rules not asked for" "+1 PROBLEM " "+wg0 is not running, so this was not checked" "-setup script, Step 3"
+reset_env; good_all; export F_CLOCK=0; run_check "$(mkwg wg0)"
+expect "clock rules gone after a restart by hand" "+comes back when the node restarts" "+Still missing after a restart" "+0 PROBLEM"
+reset_env; good_all; export F_TSOFF=1; run_check "$(mkwg wg0)"
+expect "Tailscale switched off" "+PROBLEM  Tailscale is switched off" "+^    sudo tailscale up$" "-not logged in" "-accept-dns"
+reset_env; good_all; export F_TSHANG=1; run_check "$(mkwg wg0)"
+expect "Tailscale does not answer" "+PROBLEM  Tailscale did not answer" "-not logged in"
+# other AllStar and VOTER ports, as firewall-44net.sh 1.2.1 opens them
+mkdir -p "$T/ast"; printf '[general]\n;bindport = 1\nbindport = 4570 ; mine\n' >"$T/ast/iax.conf"; printf '[general]\nport = 1700\n' >"$T/ast/voter.conf"
+reset_env; good_all; export F_AST="$T/ast" F_ZONE_SVC="echolink" F_ZONE_PORTS="4570/udp 1700/udp"; run_check "$(mkwg wg0)"
+expect "other AllStar/VOTER ports are fine (firewalld)" "+only lets in AllStar" "+0 PROBLEM"
+unset F_AST; run_check "$(mkwg wg0)"
+expect "the same ports when AllStar does not use them: shown" "+- 4570/udp" "+- 1700/udp"
+UFW_HELPER="4569/udp on wg0            ALLOW       Anywhere                   # x\nAnywhere on wg0            DENY        Anywhere                   # x\n"
+reset_env; good_all; export F_ACTIVE="asterisk tailscaled" F_UFW="${UFW_HELPER}22/tcp                     ALLOW       Anywhere"; run_check "$(mkwg wg0)"
+expect "ufw after firewall-44net.sh: clean" "+ufw: nothing extra" "+0 PROBLEM"
+export F_UFW="22/tcp                     ALLOW       Anywhere\n${UFW_HELPER}"; run_check "$(mkwg wg0)"
+expect "ufw: allowed above the block still counts" "+- 22/tcp"
+export F_UFW="22/tcp                     LIMIT       Anywhere\nWWW Full                   ALLOW       Anywhere\n5038                       ALLOW       Anywhere"; run_check "$(mkwg wg0)"
+expect "ufw: LIMIT, app names and bare ports" "+- 22/tcp: SSH" "+- WWW Full" "+- 5038: Node Control"
+export F_UFW="5038/tcp                   ALLOW       192.168.0.0/24\n9090/tcp                   ALLOW       100.64.0.0/10\n4569                       ALLOW       Anywhere\n5198:5199/udp              ALLOW       Anywhere\n80                         ALLOW OUT   Anywhere"; run_check "$(mkwg wg0)"
+expect "ufw: home network, Tailscale, AllStar and outgoing rules are fine" "+ufw: nothing extra" "+0 PROBLEM"
+reset_env; good_all; export F_TARGET=ACCEPT; run_check "$(mkwg wg0)"
+expect "FIX is on the fix, not on the explanation" "+FIX:  Your choice how to fix it" "-FIX:  Anyone" "-asks before each change"
+reset_env; good_all; export F_PUBIP="<html>429 Too Many Requests"; run_check "$(mkwg wg0)"
+expect "error page is not shown as the address" "+could not ask the internet" "-html"
+TWO="1.2.3.4:4569 Y 11111 5.6.7.8:4569 60 Registered\n1.2.3.4:4569 Y 22222 <Unregistered> 60 Rejected\n"
+reset_env; good_all; export F_NODES="11111 22222" F_REGLINES="$TWO"; run_check "$(mkwg wg0)"
+expect "two nodes, one not registered" "+PROBLEM  not registered with AllStarLink: node 22222 " "-OK       node is registered"
+export F_REGLINES="${TWO}9.9.9.9:443 22222 5.6.7.8 60 Registered\n"; run_check "$(mkwg wg0)"
+expect "registered in one of two ways is fine" "+OK       node is registered" "+0 PROBLEM"
+export F_REGLINES="1.2.3.4:4569 Y 11111 5.6.7.8:4569 60 Registered\n"; run_check "$(mkwg wg0)"
+expect "second node that does not register at all (private) is fine" "+OK       node is registered" "+0 PROBLEM"
+run_check "$T/empty" --interface
+[[ $RC == 2 && "$OUT" == *"tunnel's name after --interface"* ]] && pass "--interface without a name stops" || fail "--interface without a name: $RC $OUT"
+# A stuck program is given up on (real "timeout", made shorter here).
+F="$T/ask.sh"; { sed -n '/^have()/p;/^ask_() {/,/^}/p' "$SCRIPT" | sed 's/ 10 "\$@"/ 1 "$@"/'; echo 'ask_ sleep 30'; } >"$F"
+SECONDS=0; bash "$F"; RC=$?
+(( RC == 124 && SECONDS < 10 )) && pass "stuck program is given up on" || fail "stuck program: rc $RC after $SECONDS s"
 
 # 13. Read-only: the script has no command that writes or changes anything
 if sed 's/"[^"]*"//g' "$SCRIPT" | grep -nE '(^|[;&|[:space:]])(rm|mv|cp|tee|chattr|sed -i|ip (rule|route|link) (add|del|set)|firewall-cmd --(add|remove|set|reload|permanent)|nmcli (con|connection) (mod|up|down|add|delete)|systemctl (start|stop|restart|enable|disable)|tailscale (up|down|set|logout)|wg set|ufw (allow|deny|enable)|nft (add|delete|flush)|iptables -[ADIF])' | grep -v '^\s*[0-9]*:\s*#' | grep -vE '(more|run_|look_) "' ; then

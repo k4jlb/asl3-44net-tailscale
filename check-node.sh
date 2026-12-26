@@ -40,12 +40,13 @@
 # ==============================================================================
 
 set -uo pipefail   # no -e: a check that fails must not stop the others
-SCRIPT_VERSION="1.7.0"
+SCRIPT_VERSION="1.8.0"
 
 # Where to look (can be pointed elsewhere for testing only).
 WG_DIR="${CHECK_NODE_WG_DIR:-/etc/wireguard}"
 RESOLV="${CHECK_NODE_RESOLV:-/etc/resolv.conf}"
 NM_DISPATCH="/etc/NetworkManager/dispatcher.d/90-asl3-44net-tailscale"
+AST_DIR="${CHECK_NODE_AST_DIR:-/etc/asterisk}"
 SETUP_STATE="${CHECK_NODE_STATE_DIR:-/var/lib/asl3-44net-tailscale}"   # setup 2.2.0+ saves its version here
 
 N_OK=0; N_NOTE=0; N_PROB=0
@@ -65,6 +66,7 @@ prob() { echo "  ${C_PROB}PROBLEM  $*${C_END}"; N_PROB=$((N_PROB+1)); LAST="prob
 more() {                                         # a second line for the one above
   if [[ "$LAST" == prob ]]; then echo "  ${C_PROB}  FIX:${C_END}  $*"; LAST=""; else echo "           $*"; fi
 }
+why_() { echo "           $*"; }                  # explains the PROBLEM above; the FIX line still follows
 # A command that fixes the PROBLEM above. Only PRINTED for you to copy; this check never runs it.
 # Usage: run_ "command"  or  look_ "command" (a command that only shows something).
 run_()  { echo "  ${C_PROB}  Cut and paste this to correct the issue in terminal:${C_END}"; echo "    ${C_RUN}$*${C_END}"; }
@@ -82,9 +84,13 @@ fix_firewall() {
   more "Your choice how to fix it. The optional firewall helper, Step 4 on the 44Net + Tailscale GitHub page:"
   echo "           https://github.com/k4jlb/asl3-44net-tailscale"
   echo "           It first shows what it would change without changing anything, makes a backup,"
-  echo "           asks before each change, and has a remove option. Or close them yourself."
+  echo "           asks once before it changes anything, and has a remove option. Or close them yourself."
 }
 have() { command -v "$1" >/dev/null 2>&1; }
+# Ask a program something, but wait 10 seconds at most, so a stuck program cannot hang this check.
+ask_() {
+  if have timeout; then timeout --foreground -k 2 10 "$@" </dev/null; else "$@" </dev/null; fi
+}
 
 # ------------------------------------------------------------------------------
 # Is a newer version on GitHub? Reads two tiny version numbers from GitHub (the
@@ -271,12 +277,23 @@ check_allstar() {
     safe_ "changes no files or settings. AllStar links drop for a few seconds."
     return
   fi
-  local reg http_reg nodes
-  reg=$(asterisk -rx "iax2 show registry" 2>/dev/null)
-  http_reg=$(asterisk -rx "rpt show registrations" 2>/dev/null)
+  local reg http_reg nodes n unreg=""
+  reg=$(ask_ asterisk -rx "iax2 show registry" 2>/dev/null)
+  http_reg=$(ask_ asterisk -rx "rpt show registrations" 2>/dev/null)
   [[ "$http_reg" == *"No such command"* ]] && http_reg=""
-  if printf '%s\n%s\n' "$reg" "$http_reg" | grep -qw "Registered"; then
-    ok "node is registered with AllStarLink"
+  nodes=$(ask_ asterisk -rx "rpt localnodes" 2>/dev/null | grep -oE '^[[:space:]]*[0-9]{4,7}[[:space:]]*$' | tr -d ' ' | tr '\n' ' ')
+  nodes="${nodes% }"
+  if grep -qw "Registered" <<<"${reg}"$'\n'"${http_reg}"; then
+    # More than one node here: is one of them trying to register without success?
+    for n in $nodes; do
+      grep -w -- "$n" <<<"${reg}"$'\n'"${http_reg}" | awk '/(^|[^A-Za-z])Registered([^A-Za-z]|$)/ {good=1} END {exit !(NR && !good)}' && unreg+="${n} "
+    done
+    if [[ -z "$unreg" ]]; then
+      ok "node is registered with AllStarLink"
+    else
+      prob "not registered with AllStarLink: node ${unreg% } (another node on this computer is registered)"
+      more "Right after a reboot, wait at least 3 minutes and run this check again. If it stays, check that node's number and password in its AllStarLink settings."
+    fi
   elif [[ -z "$reg$http_reg" ]]; then
     prob "could not ask AllStar about registration"
     more "Wait at least 3 minutes after start-up and run this check again. If it stays, restart AllStar:"
@@ -289,8 +306,6 @@ check_allstar() {
     run_ "sudo systemctl restart asterisk"
     safe_ "changes no files or settings. AllStar links drop for a few seconds."
   fi
-  nodes=$(asterisk -rx "rpt localnodes" 2>/dev/null | grep -oE '^[[:space:]]*[0-9]{4,7}[[:space:]]*$' | tr -d ' ' | tr '\n' ' ')
-  nodes="${nodes% }"
   if [[ "$nodes" == *" "* ]]; then note "AllStar node numbers on this computer: ${nodes}"
   elif [[ -n "$nodes" ]]; then note "AllStar node number on this computer: ${nodes}"; fi
 }
@@ -320,7 +335,8 @@ check_44net() {
       more "Start it on the AllStarLink web page (44Net Connect page), then run this check again."
     else
       more "Start it with the command below (best done at the node or on your home network):"
-      run_ "sudo systemctl start wg-quick@${WG_IF}"
+      # restart, not start: after "wg-quick down" by hand the service still counts as started
+      run_ "sudo systemctl restart wg-quick@${WG_IF}"
       safe_ "changes no files or settings; it only starts the tunnel. To stop it again: sudo systemctl stop wg-quick@${WG_IF}"
       more "If it will not start:"
       look_ "sudo systemctl status wg-quick@${WG_IF}"
@@ -334,11 +350,11 @@ check_44net() {
     hs=$(wg show "$WG_IF" latest-handshakes 2>/dev/null | awk '{print $2}' | sort -n | tail -1)
     now=$(date +%s)
     if [[ -n "${hs:-}" && "$hs" != "0" ]]; then
-      age=$(( now - hs ))
+      age=$(( now - hs )); (( age < 0 )) && age=0
       if (( age < 180 )); then
-        ok "talking to the 44Net server (last handshake ${age} seconds ago)"
+        ok "talking to the 44Net server (last handshake $(fmt_dur "$age") ago)"
       else
-        prob "no recent contact with the 44Net server (last handshake ${age} seconds ago, should be under 180)"
+        prob "no recent contact with the 44Net server (last handshake $(fmt_dur "$age") ago, should be under 3 minutes)"
         more "Check the node has internet. Right after a reboot, wait at least 3 minutes and run this check again."
         more "If it stays, a restart usually fixes it (you will need to log back in afterwards):"
         run_ "sudo reboot"
@@ -355,6 +371,7 @@ check_44net() {
   fi
   if have curl; then
     ip=$(curl -4 -s --max-time 10 https://ifconfig.me 2>/dev/null || true)
+    [[ "$ip" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || ip=""   # not an address (an error page): no answer
     if [[ "$ip" == 44.* ]]; then
       ok "the internet sees this node as ${ip} (through 44Net)"
     elif [[ -n "$ip" ]]; then
@@ -381,14 +398,27 @@ check_tailscale() {
     undo_ "sudo systemctl disable --now tailscaled"
     return
   fi
-  TS_IP=$(tailscale ip -4 2>/dev/null | head -1)
-  if tailscale status >/dev/null 2>&1 && [[ -n "$TS_IP" ]]; then
+  local st rc
+  TS_IP=$(ask_ tailscale ip -4 2>/dev/null | head -1)
+  st=$(ask_ tailscale status 2>&1); rc=$?
+  if (( rc == 0 )) && [[ -n "$TS_IP" ]]; then
     ok "Tailscale is up and logged in: ${TS_IP}"
+  elif (( rc == 124 || rc == 137 )); then
+    prob "Tailscale did not answer within 10 seconds"
+    more "Wait a minute and run this check again. If it stays:"
+    look_ "sudo systemctl status tailscaled --no-pager"
+  elif [[ "$st" == *"Tailscale is stopped"* ]]; then
+    prob "Tailscale is switched off on this node"
+    more "Switch it back on with:"
+    run_ "sudo tailscale up"
+    safe_ "it comes back with the login and settings it had."
+    undo_ "sudo tailscale down"
   else
     prob "Tailscale is running but not logged in"
     more "Log in with the command below. It prints a web link: open it and sign in."
     run_ "sudo tailscale up --accept-dns=false"
-    safe_ "only logs this node in to your Tailscale account; your other settings stay as they are."
+    safe_ "logs this node in to your Tailscale account. Tailscale will not handle this node's name lookups (DNS)."
+    echo "           If it shows an error about other settings, it changed nothing; use the command it shows."
   fi
 }
 
@@ -399,27 +429,40 @@ check_together() {
     note "only needed when a node has both 44Net and Tailscale; skipped"
     return
   fi
+  if [[ -n "$WG_IF" ]] && ! if_up "$WG_IF"; then
+    note "${WG_IF} is not running, so this was not checked. Start the tunnel first (see part 2), then run this check again."
+    return
+  fi
   local -a must=("4900|fwmark 0x80000/0xff0000 lookup main" "5000|to 100.64.0.0/10 lookup 52")
   local -a clock=("5001|ipproto udp dport 123 lookup main" "5002|ipproto udp dport 53 lookup main" "5003|ipproto tcp dport 53 lookup main")
-  local entry prio sel rules miss=0 cmiss=0
+  local entry prio sel rules ahead miss=0 cmiss=0
   rules=$(ip rule show 2>/dev/null)
   for entry in "${must[@]}"; do
     prio="${entry%%|*}"; sel="${entry#*|}"
     # Match the number too: Tailscale has its own look-alike rule at 5210.
-    if grep "^${prio}:" <<<"$rules" | grep -qF "$sel"; then :; else miss=1; fi
+    if grep -qF -- "$sel" <<<"$(grep "^${prio}:" <<<"$rules")"; then :; else miss=1; fi
   done
   for entry in "${clock[@]}"; do
     prio="${entry%%|*}"; sel="${entry#*|}"
-    if grep "^${prio}:" <<<"$rules" | grep -qF "$sel"; then :; else cmiss=1; fi
+    if grep -qF -- "$sel" <<<"$(grep "^${prio}:" <<<"$rules")"; then :; else cmiss=1; fi
   done
-  if (( miss )); then
+  # The tunnel's own "everything goes in the tunnel" rule must come after 5000. It can land ahead
+  # of it when the tunnel was stopped and started by hand (setup 2.3.0 and older).
+  ahead=$(awk -F: '$1 + 0 < 5000 && /not from all fwmark/ {print $1; exit}' <<<"$rules")
+  if (( ! miss )) && [[ -n "$ahead" ]]; then
+    prob "the 44Net tunnel's own rule (${ahead}) is ahead of rule 5000, so Tailscale traffic goes into the 44Net tunnel"
+    more "This happens when the tunnel was stopped and started by hand. A restart puts the rules back in order (you will need to log back in afterwards):"
+    run_ "sudo reboot"
+    safe_ "a restart changes no files or settings."
+  elif (( miss )); then
     prob "the rules that keep Tailscale out of the 44Net tunnel are missing (4900, 5000). Tailscale may stop working after a reboot."
     fix_setup
   else
     ok "Tailscale is kept out of the 44Net tunnel (rules 4900 and 5000)"
   fi
   if (( cmiss )); then
-    note "power-cut clock fix (rules 5001-5003) is not in place. Running the latest setup-44net-tailscale.sh adds it (Step 3 on https://github.com/k4jlb/asl3-44net-tailscale)."
+    note "power-cut clock fix (rules 5001-5003) is not in place. Normal after the 44Net tunnel was restarted by hand: it comes back when the node restarts."
+    more "Still missing after a restart? The latest setup-44net-tailscale.sh adds it (Step 3 on https://github.com/k4jlb/asl3-44net-tailscale)."
   else
     ok "power-cut clock fix is in place (rules 5001-5003)"
   fi
@@ -435,7 +478,9 @@ check_together() {
 
 # What a service or port is, in plain words, and why it is risky open to the internet.
 what_is() {
+  [[ "$1" =~ ^[0-9]+$ ]] && set -- "$1/tcp"          # ufw shows a port open for both tcp and udp as just the number
   case "$1" in
+    Anywhere)              echo "every program on your node" ;;
     ssh|22/tcp)            echo "SSH: anyone could try to log in to your node" ;;
     cockpit|9090/tcp)      echo "Cockpit: the node's admin web page (full control of the node)" ;;
     custom--5038|5038/tcp|ami|asterisk-ami) echo "Node Control / AMI (5038): could be used to control your AllStar node" ;;
@@ -452,20 +497,69 @@ what_is() {
         else echo "not known to this check"; fi ;;
   esac
 }
-is_allstar_ok() { [[ "$1" =~ ^(iax2|echolink|rtcm|voter|4569/udp|5198-5199/udp|5198/udp|5199/udp|1667/udp)$ ]]; }
+# AllStar and VOTER ports really in use on this node (the same way firewall-44net.sh finds them).
+IAX_PORT=4569; VOTER_PORT=1667
+read_ports() {
+  local p
+  p=$(grep -hiE '^[[:space:]]*bindport[[:space:]]*=' "$AST_DIR/iax.conf" 2>/dev/null | head -1 | sed -E 's/[^=]*=[[:space:]]*([0-9]*).*/\1/')
+  [[ "$p" =~ ^[1-9][0-9]{0,4}$ ]] && IAX_PORT=$p
+  p=$(grep -hiE '^[[:space:]]*port[[:space:]]*=' "$AST_DIR/voter.conf" 2>/dev/null | head -1 | sed -E 's/[^=]*=[[:space:]]*([0-9]*).*/\1/')
+  [[ "$p" =~ ^[1-9][0-9]{0,4}$ ]] && VOTER_PORT=$p
+  return 0
+}
+is_allstar_ok() {
+  [[ "$1" == "${IAX_PORT}/udp" || "$1" == "${VOTER_PORT}/udp" ]] && return 0
+  [[ "$1" =~ ^(iax2|echolink|rtcm|voter|4569/udp|5198-5199/udp|5198/udp|5199/udp|1667/udp)$ ]]
+}
+
+# Rules in nftables that keep something out of this node. Not counted, because they are not a
+# firewall: the entries Tailscale (ts-...), the 44Net tunnel (wg-quick-...), fail2ban (f2b-...)
+# and Docker make for themselves, and rules for traffic that only passes through or goes out.
+nft_blocks_something() {
+  have nft || return 1
+  nft list ruleset 2>/dev/null | awk '
+    $1 == "table" { t = $3; next }
+    $1 == "chain" { c = $2; skip = (t ~ /^(wg-quick-|f2b-)/ || c ~ /^(ts-|f2b-|DOCKER)/ || c ~ /^(FORWARD|OUTPUT|POSTROUTING)$/); next }
+    c == "" { next }
+    $1 == "}" { c = ""; next }
+    / hook (forward|output|postrouting) / { skip = 1 }
+    !skip && tolower($0) ~ /(^|[^a-z])(drop|reject)([^a-z]|$)/ { found = 1 }
+    END { exit !found }'
+}
+
+# What ufw lets in on the 44Net tunnel ($1) from the internet, one per line, in ufw's own order.
+ufw_open_items() {
+  ufw status 2>/dev/null | awk -v w="$1" '
+    !match($0, / (ALLOW|LIMIT|DENY|REJECT)( IN| OUT| FWD)? /) { next }
+    { to = substr($0, 1, RSTART - 1); act = substr($0, RSTART, RLENGTH); from = substr($0, RSTART + RLENGTH)
+      gsub(/^ +| +$/, "", to); sub(/^ +/, "", from); split(from, f, " "); from = f[1]
+      if (act ~ /OUT|FWD/ || to ~ /\(v6\)/) next
+      if (match(to, / on [^ ]+$/)) {                       # only for one network connection
+        if (substr(to, RSTART + 4) != w) next
+        to = substr(to, 1, RSTART - 1)
+      }
+      if (act ~ /DENY|REJECT/) {                           # "everything else is blocked": the rules below do not count
+        if (to == "Anywhere" && from == "Anywhere") exit
+        next
+      }
+      # Only from home networks or Tailscale: not open to the internet.
+      if (from ~ /^(10|127)\./ || from ~ /^192\.168\./ || from ~ /^172\.(1[6-9]|2[0-9]|3[01])\./ ||
+          from ~ /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./) next
+      print to }' | sort -u
+}
 
 # Programs listening for connections from other computers (not only this one or Tailscale).
 # Prints "port/proto program" lines, AllStar ports left out.
 public_listeners() {
   have ss || return 0
-  ss -H -tuln -p 2>/dev/null | awk '
+  ss -H -tuln -p 2>/dev/null | awk -v iax="$IAX_PORT" -v voter="$VOTER_PORT" '
     { proto=$1; local=$5; prog=$7
       n=split(local, a, ":"); port=a[n]; addr=substr(local, 1, length(local)-length(port)-1)
       gsub(/[\[\]]/, "", addr); sub(/%.*/, "", addr)
       if (addr ~ /^(127\.|::1$|100\.|fd7a:)/) next          # this computer only, or Tailscale only
       if (addr !~ /^(0\.0\.0\.0|\*|::|44\.)/ && addr != "") next # one other network only (LAN, Wi-Fi)
       p = (proto ~ /^udp/) ? "udp" : "tcp"
-      if ((p=="udp" && (port==4569 || port==5198 || port==5199 || port==1667)) ) next
+      if ((p=="udp" && (port==4569 || port==5198 || port==5199 || port==1667 || port==iax || port==voter)) ) next
       if (p=="udp" && (port==68 || port==546 || port==41641 || port==123)) next  # DHCP, Tailscale, time
       if (match(prog, /"[^"]+"/)) prog=substr(prog, RSTART+1, RLENGTH-2); else prog="?"
       print port "/" p " " prog }' | sort -u -t' ' -k1,1
@@ -526,54 +620,65 @@ print_listeners() {
 
 check_firewall() {
   head_ "5. Firewall and open doors on your public 44Net address (looked at only)"
-  local zone open_list item extra=() target listeners line
+  local zone open_list svcs ports rich item extra=() target listeners line plain
+  read_ports
   if have firewall-cmd && systemctl is-active --quiet firewalld 2>/dev/null; then
     ok "firewall is running (firewalld)"
     if (( HAS_44 )) && [[ -n "$WG_IF" ]] && if_up "$WG_IF"; then
       zone=$(firewall-cmd --get-zone-of-interface="$WG_IF" 2>/dev/null)
       [[ -z "$zone" || "$zone" == "no zone" ]] && zone=$(firewall-cmd --get-default-zone 2>/dev/null)
       target=$(firewall-cmd --permanent --zone="$zone" --get-target 2>/dev/null)
-      open_list="$(firewall-cmd --zone="$zone" --list-services 2>/dev/null) $(firewall-cmd --zone="$zone" --list-ports 2>/dev/null)"
-      for item in $open_list; do is_allstar_ok "$item" || extra+=("$item"); done
-      if [[ "$target" == "ACCEPT" ]]; then
+      if [[ -n "$zone" ]] && svcs=$(firewall-cmd --zone="$zone" --list-services 2>/dev/null) &&
+         ports=$(firewall-cmd --zone="$zone" --list-ports 2>/dev/null); then open_list="$svcs $ports"; else zone=""; fi
+      # Special rules ("rich rules") that let something in.
+      [[ -n "$zone" ]] && rich=$(firewall-cmd --zone="$zone" --list-rich-rules 2>/dev/null | grep -w accept)
+      for item in ${open_list:-}; do is_allstar_ok "$item" || extra+=("$item"); done
+      if [[ -z "$zone" ]]; then
+        note "the firewall did not answer, so what it lets in on your 44Net address was NOT checked. Run this check again in a minute."
+      elif [[ "$target" == "ACCEPT" ]]; then
         prob "your 44Net address (zone ${zone}) lets EVERYTHING in from the whole internet (zone set to accept all)"
-        more "Anyone on the internet can reach every program on your node."
+        why_ "Anyone on the internet can reach every program on your node."
         fix_firewall
+      elif (( ${#extra[@]} == 0 )) && [[ -n "${rich:-}" ]]; then
+        : # told in the NOTE below
       elif (( ${#extra[@]} == 0 )); then
         ok "your 44Net address only lets in AllStar (and EchoLink/VOTER if set): zone ${zone}"
       else
         prob "your 44Net address (zone ${zone}) is open to the WHOLE INTERNET for:"
         for item in "${extra[@]}"; do echo "           - ${item}: $(what_is "$item")"; done
-        more "Anyone on the internet can reach these. Only AllStar needs to be open there; use Tailscale for the rest."
+        why_ "Anyone on the internet can reach these. Only AllStar needs to be open there; use Tailscale for the rest."
         fix_firewall
+      fi
+      if [[ -n "$zone" && "$target" != "ACCEPT" && -n "${rich:-}" ]]; then
+        note "your 44Net address (zone ${zone}) also has special firewall rules that let something in. This check cannot judge them:"
+        while IFS= read -r line; do echo "           - ${line}"; done <<<"$rich"
       fi
     fi
     if (( HAS_TS )); then
       zone=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null)
       [[ -z "$zone" || "$zone" == "no zone" ]] && zone="$(firewall-cmd --get-default-zone 2>/dev/null) (the default)"
-      note "Tailscale uses firewall zone ${zone}; only your own devices can reach it"
+      [[ "$zone" == " (the default)" ]] || note "Tailscale uses firewall zone ${zone}; only your own devices can reach it"
     fi
     FW_STATE="checked"
-  elif have ufw && ufw status 2>/dev/null | grep -q '^Status: active'; then
+  elif have ufw && grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
     ok "firewall is running (ufw)"
     if (( HAS_44 )) && [[ -n "$WG_IF" ]]; then
-      if ufw status verbose 2>/dev/null | grep -qiE '^Default:.*allow \(incoming\)'; then
+      if grep -qiE '^Default:.*allow \(incoming\)' <<<"$(ufw status verbose 2>/dev/null)"; then
         prob "ufw lets EVERYTHING in by default (Default: allow incoming), also on your public 44Net address"
-        more "Anyone on the internet can reach every program on your node."
+        why_ "Anyone on the internet can reach every program on your node."
         fix_firewall
       else
-        # Allow rules that are not limited to another interface also apply to the 44Net tunnel.
-        mapfile -t extra < <(ufw status 2>/dev/null | awk -v w="$WG_IF" '
-          / ALLOW / { if ($0 ~ / on / && $0 !~ (" on " w "( |$)")) next
-                      if ($1 ~ /^(4569\/udp|5198:5199\/udp|5198\/udp|5199\/udp|1667\/udp|IAX2?)$/) next
-                      if ($0 ~ /\(v6\)/) next
-                      print $1 }' | sort -u)
+        while IFS= read -r item; do
+          [[ -n "$item" ]] || continue
+          plain="${item//:/-}"; [[ "$plain" =~ ^[0-9-]+$ ]] && plain+="/udp"      # 5198:5199 or 4569 without tcp/udp
+          is_allstar_ok "$plain" || [[ "$item" =~ ^IAX2?$ ]] || extra+=("$item")
+        done <<<"$(ufw_open_items "$WG_IF")"
         if (( ${#extra[@]} == 0 )); then
           ok "ufw: nothing extra is allowed in on your 44Net address"
         else
           prob "ufw lets these in from the WHOLE INTERNET on your 44Net address too:"
           for item in "${extra[@]}"; do echo "           - ${item}: $(what_is "${item}")"; done
-          more "Anyone on the internet can reach these. Only AllStar needs to be open there; use Tailscale for the rest."
+          why_ "Anyone on the internet can reach these. Only AllStar needs to be open there; use Tailscale for the rest."
           fix_firewall
         fi
       fi
@@ -583,14 +688,14 @@ check_firewall() {
     ok "firewall rules from firewall-44net.sh are in place (nftables): only AllStar gets in on 44Net"; FW_STATE="checked"
   elif have iptables && iptables -S ASL3_44NET >/dev/null 2>&1; then
     ok "firewall rules from firewall-44net.sh are in place (iptables): only AllStar gets in on 44Net"; FW_STATE="checked"
-  elif have nft && [[ -n "$(nft list ruleset 2>/dev/null)" ]]; then
+  elif nft_blocks_something; then
     note "nftables rules found; this check cannot tell what they let in on 44Net"
     FW_STATE="unknown"
   else
     FW_STATE="none"
     if (( HAS_44 )); then
       prob "NO FIREWALL found, and your 44Net address is public: anyone on the internet can reach your node"
-      more "Anyone on the internet can reach every program on your node that listens (list below)."
+      why_ "Anyone on the internet can reach every program on your node that listens (list below)."
       fix_firewall
     else
       note "no firewall running. Fine for a node at home behind a router; a node with its own public address should have one."
@@ -599,6 +704,7 @@ check_firewall() {
 
   # Which programs are listening (could be reached if the firewall lets them in)?
   (( HAS_44 )) || return 0
+  have ss || { note "the 'ss' command is missing, so programs waiting for connections were not checked"; return 0; }
   listeners=$(public_listeners)
   [[ -n "$listeners" ]] || { ok "no other programs are listening for outside connections"; return 0; }
   case "$FW_STATE" in
@@ -787,16 +893,20 @@ summary() {
 }
 
 # ------------------------------------------------------------------------------
+ASKED_IF=0
 while (( $# )); do
   case "$1" in
     --version)     echo "$SCRIPT_VERSION"; exit 0 ;;
     -h|--help)     sed -n '2,39p' "$0" 2>/dev/null || echo "See https://github.com/k4jlb/asl3-check-node"; exit 0 ;;
-    --interface)   shift; WANT_IF="${1:-}" ;;
-    --interface=*) WANT_IF="${1#*=}" ;;
+    --interface)   shift; WANT_IF="${1:-}"; ASKED_IF=1 ;;
+    --interface=*) WANT_IF="${1#*=}"; ASKED_IF=1 ;;
     *) echo "Unknown option '$1' (use --interface NAME, --version or --help)" >&2; exit 2 ;;
   esac
   shift
 done
+if (( ASKED_IF )) && [[ -z "$WANT_IF" ]]; then
+  echo "Put the tunnel's name after --interface, for example: --interface wg0" >&2; exit 2
+fi
 if [[ -n "$WANT_IF" ]] && ! valid_ifname "$WANT_IF"; then
   echo "'${WANT_IF}' is not a valid tunnel name" >&2; exit 2
 fi
