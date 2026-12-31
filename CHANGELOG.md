@@ -3,6 +3,18 @@
 Newest first. After you download, `sha256sum setup-44net-tailscale.sh` should match
 the fingerprint in README.md.
 
+## 2026-12-31 (2.3.2: stopping the tunnel removes only our own clock rules)
+- **setup-44net-tailscale.sh 2.3.2:** when the tunnel's service stops, the systemd drop-in
+  (`clock-fix.conf`) now names the whole rule when it deletes rules 5001-5003. Before, it named
+  only the number, so it could delete another program's rule with the same number. On a node with no
+  such program the result is the same as before.
+- Known limit: if another program does keep rules at 5001 or lower, Tailscale can end up in the
+  44Net tunnel after the tunnel restarts. It was already so when those rules were there at boot;
+  now it is also so after `systemctl restart`, because their rules are no longer deleted.
+- Already set up? Running the script again replaces the old lines.
+- Tunnels made on the web page, `--undo` and the tunnel's `.conf` lines already named the whole rule.
+- Tests: another program's rules at 5001-5003 survive a stop, also on a node updated from 2.3.1.
+
 ## 2026-12-25 (check-node.sh copy updated to 1.8.0)
 - `check-node.sh` here is now a copy of 1.8.0 from its own page, k4jlb/asl3-check-node (fixes from
   a code review; still looks only). The setup and firewall scripts are unchanged.
