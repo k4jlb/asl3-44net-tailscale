@@ -30,7 +30,7 @@
 # ==============================================================================
 
 set -euo pipefail
-SCRIPT_VERSION="2.3.1"   # keep in step with the VERSION file
+SCRIPT_VERSION="2.3.2"   # keep in step with the VERSION file
 umask 077   # the tunnel's .conf file and its backups hold the private key
 
 WG_DIR="/etc/wireguard"
@@ -1156,8 +1156,10 @@ EOF
       prio="${entry%%|*}"; sel="${entry#*|}"
       clock+="ExecStartPost=-${ipbin} rule add ${sel} priority ${prio}"$'\n'
     done
+    # Name the whole rule, not just its number: only this script's own rule goes.
     for entry in "${CLOCK_RULES[@]}"; do
-      clock+="ExecStopPost=-${ipbin} rule del priority ${entry%%|*}"$'\n'
+      prio="${entry%%|*}"; sel="${entry#*|}"
+      clock+="ExecStopPost=-${ipbin} rule del ${sel} priority ${prio}"$'\n'
     done
     (umask 022; printf '%s' "$clock" > "$CLOCK_FILE")
     ok "clock fix for power cuts (${CLOCK_FILE})"

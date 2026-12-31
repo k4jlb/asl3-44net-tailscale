@@ -1,7 +1,7 @@
 # ASL3 44Net (WireGuard) + Tailscale Coexistence Setup
 
 **This script was brought to us by BUBBA KD4HZN.** Thank you, BUBBA.
-Version 2.3.1. Maintained by K4JLB.
+Version 2.3.2. Maintained by K4JLB.
 
 Lets **44Net** (the WireGuard tunnel that gives your node a public 44.x address) and
 **Tailscale** (your private remote access) work side by side on an AllStarLink 3 (ASL3) node,
@@ -98,7 +98,7 @@ Then paste the `tailscale status` box above again.
 > ```
 
 It prints a fingerprint (a long line of letters and numbers). It should be exactly:
-`58c3ce7b80c8ded7597cd7b345110ee1b7c035cb9191db6f235789ad7cea1089`
+`c5b0d6d84b83961144b68771b643d98882b7e06ca24bc765a56e4dfdb5a0b34e`
 
 Then it shows what it will change and asks **Continue? [y/N]**. Type **y** to go on
 (or **n** if the fingerprint did not match).
@@ -236,7 +236,12 @@ Would rather do the firewall by hand? See [docs/FIREWALL.md](docs/FIREWALL.md).
 > and leaves your firewall alone. Then reboot, wait 3 minutes, and run
 > [Step 5: Test your node](#step-5-test-your-node-check-node).
 >
-> **What is new in 2.3.1** (small fixes; a node that works now keeps working the same way):
+> **What is new in 2.3.2** (one small fix; a node that works now keeps working the same way):
+>
+> - When the 44Net tunnel stops, the script's clean-up now removes only its own clock rules. Before,
+>   it could also remove another program's rule that used the same number (5001-5003).
+>
+> **New in 2.3.1:**
 >
 > - **Undo is safer.** It keeps your present 44Net address, keys and server if you changed them
 >   after the first setup, and it no longer cuts a Tailscale login.

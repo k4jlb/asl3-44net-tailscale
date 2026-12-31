@@ -28,7 +28,7 @@ fail() { echo "FAIL  $*"; FAIL=$((FAIL+1)); }
 declare -A OLD=(
   [bubba]=a548bd2 [1.0.0]=9eb34fe [1.0.2]=1fa8874 [1.0.3]=3244d95
   [1.2.0]=8b1ab4e [1.2.1]=965707a [2.0.0]=8a2f658 [2.1.0]=4c96b90
-  [2.2.0]=8e70e78 [2.3.0]=930430f
+  [2.2.0]=8e70e78 [2.3.0]=930430f [2.3.1]=71e28ce
 )
 mkdir -p "$T/old"
 HAVE_GIT=1
@@ -348,7 +348,7 @@ judge "hand-built node, mixed PostUp line" "$out"
 if (( ! HAVE_GIT )); then
   fail "older versions not found in git history (run from a git clone)"
 else
-  for v in bubba 1.0.0 1.0.2 1.0.3 1.2.0 1.2.1 2.0.0 2.1.0 2.2.0 2.3.0; do
+  for v in bubba 1.0.0 1.0.2 1.0.3 1.2.0 1.2.1 2.0.0 2.1.0 2.2.0 2.3.0 2.3.1; do
     out=$(run_case "up-$v" '
       fresh_net wg0; portal_conf wg0; public_dns; services tailscaled firewalld; enabled wg-quick@wg0
       mkdir -p /var/lib/fakefw/zone; touch /var/lib/fakefw/zone/allstarlink
@@ -447,6 +447,40 @@ out=$(run_case live-restart "$LIVE"'
 ')
 judge "running node: routes and restarts" "$out"
 
+# 2.3.2: another program's rules at the same numbers (5001-5003) must survive a stop,
+# also on a node where an older version wrote the clock-fix drop-in.
+FOREIGN='
+  foreign() { for p in 5001 5002 5003; do ip rule add from 198.51.100.$((p-5000)) lookup 77 priority $p; done; }
+  foreign_ok() { [[ $(ip rule | grep -c "lookup 77") == 3 ]] && echo "R ok $1: other program'"'"'s rules at 5001-5003 still there" || { echo "R bad $1: other rules lost"; ip rule; }; }
+  ours_gone() { ip rule | grep -E "^500[123]:" | grep -q "dport" && { echo "R bad our clock rules left"; ip rule; } || echo "R ok our own clock rules are gone"; }
+'
+out=$(run_case foreign-rules "$LIVE$FOREIGN"'
+  live_net; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0; wgrules; foreign
+  bash "$CUR" -y >/var/lib/run1.log 2>&1; foreign_ok "after setup"; routes "after setup"
+  svc_down; foreign_ok "after stop"; ours_gone
+  # Not checked here: where Tailscale goes after this start. wg-quick puts its own rules just
+  # ahead of the lowest rule it finds, so with other rules at 5001 or lower they land ahead of
+  # our 5000. At boot and after wg-quick down/up by hand that was always so; after a service
+  # restart it is new in 2.3.2 (older versions deleted those rules, which hid it).
+  svc_up; foreign_ok "after start"
+  # the drop-in by itself (PreDown did not run)
+  dropin ExecStopPost; foreign_ok "after the drop-in alone"; ours_gone
+')
+judge "another program uses the same rule numbers" "$out"
+if (( HAVE_GIT )); then
+  out=$(run_case foreign-2.3.1 "$LIVE$FOREIGN"'
+    live_net; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0; wgrules
+    bash "$OLDDIR/2.3.1.sh" -y >/var/lib/old.log 2>&1
+    f=/etc/systemd/system/wg-quick@wg0.service.d/clock-fix.conf
+    grep -q "rule del priority 5001" $f && echo "R ok 2.3.1 wrote the old line (test is real)" || echo "R bad old line not seen"
+    bash "$CUR" -y >/var/lib/run1.log 2>&1
+    grep -q "rule del priority" $f && { echo "R bad old line still there"; cat $f; } || echo "R ok running the new version replaced the old lines"
+    [[ $(grep -c "^ExecStopPost=.*rule del ipproto .* priority 500[123]$" $f) == 3 ]] && echo "R ok three new lines, once each" || { echo "R bad lines"; cat $f; }
+    svc_down; svc_up; routes "after a restart"; foreign; svc_down; foreign_ok "after stop"; ours_gone
+  ')
+  judge "2.3.1 node updated: other rules survive" "$out"
+fi
+
 out=$(run_case tailscale-late "$LIVE"'
   live_net; ip rule del priority 5210; ip rule del priority 5270
   portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0; wgrules
@@ -457,7 +491,7 @@ out=$(run_case tailscale-late "$LIVE"'
 judge "running node: other boot order" "$out"
 
 if (( HAVE_GIT )); then
-  for v in 2.0.0 2.1.0 2.2.0 2.3.0; do
+  for v in 2.0.0 2.1.0 2.2.0 2.3.0 2.3.1; do
     [[ -s "$T/old/$v.sh" ]] || { fail "no old $v"; continue; }
     out=$(run_case "live-$v" "$LIVE"'
       live_net; portal_conf wg0; public_dns; services tailscaled; enabled wg-quick@wg0
